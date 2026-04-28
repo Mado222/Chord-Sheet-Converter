@@ -2,6 +2,7 @@
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.IO;
 using static ChordSheetConverter.CScales;
 using EnLineType = ChordSheetConverter.CChordSheetLine.EnLineType;
 
@@ -59,6 +60,12 @@ namespace ChordSheetConverter
 
         [GeneratedRegex(@"^\[(\w)(\d*)\]")]
         private static partial Regex RegexAnalyze();
+
+        private static bool IsSectionTag(string line, char sectionTag)
+        {
+            Match match = RegexAnalyze().Match(line);
+            return match.Success && match.Groups[1].Value.Equals(sectionTag.ToString(), StringComparison.OrdinalIgnoreCase);
+        }
 
         public override List<CChordSheetLine> Analyze(string text) // Returns chordSheetLines
         {
@@ -123,8 +130,13 @@ namespace ChordSheetConverter
                 }
             }
 
+            if (!xmlContent.TryGetValue("lyrics", out string? lyrics))
+            {
+                throw new InvalidDataException("OpenSong input is missing required <lyrics> content.");
+            }
+
             // Process lyrics and other lines
-            List<string> lyricsLines = new(StringToLines(xmlContent["lyrics"]));
+            List<string> lyricsLines = new(StringToLines(lyrics));
             ChordSheetLines.Clear();
             EnLineType ltypeText = EnLineType.TextLineVerse;
             EnLineType ltypeChorus = EnLineType.ChordLineVerse;
@@ -150,12 +162,12 @@ namespace ChordSheetConverter
                     else if (firstChar == '[')
                     {
                         ChordSheetLines.Add(new CChordSheetLine(EnLineType.SectionBegin, checkSectionTag(line)));
-                        if (line.Contains('C'))
+                        if (IsSectionTag(line, 'C'))
                         {
                             ltypeText = EnLineType.TextLineChorus;
                             ltypeChorus = EnLineType.ChordLineChorus;
                         }
-                        else if (line.Contains('B'))
+                        else if (IsSectionTag(line, 'B'))
                         {
                             ltypeText = EnLineType.TextLineBridge;
                             ltypeChorus = EnLineType.ChordLineBridge;
@@ -267,14 +279,14 @@ namespace ChordSheetConverter
             }
 
             //close xml tags
-            res.Add("</lyrics >");
+            res.Add("</lyrics>");
             
             foreach (string s in GetOpenSongTags())
             {
                 if (!s.Contains("<title>"))
                     res.Add(s);
             }
-            res.Add("</song >");
+            res.Add("</song>");
 
             return LinesToString ([..res]);
         }
