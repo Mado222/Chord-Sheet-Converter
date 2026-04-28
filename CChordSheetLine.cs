@@ -50,11 +50,11 @@
             if (CBasicConverter.IsChordLine(line) != null)
                 return EnLineType.ChordLineVerse;
 
-            //"<title>Blabla</title>"
-            if (line.Contains('<') && line.Contains("/<"))
+            // "<title>Blabla</title>"
+            if (line.Contains('<') && line.Contains("</"))
                 return EnLineType.xmlElement;
 
-            if (line.Contains("/<"))
+            if (line.Contains("</"))
                 return EnLineType.xmlTagClosingTag;
 
             if (line.Contains('<'))
