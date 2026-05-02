@@ -1,0 +1,11 @@
+{
+  "device": "CAN_IO_Wanddose",
+  "hw_revision": "R01",
+  "channel": "stable",
+  "version": "1.0.3",
+  "build": 103,
+  "url": "http://server.local/firmware/can_io_wanddose/CAN_IO_Wanddose_1.0.3.bin",
+  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "size": 123456,
+  "min_config_version": 1
+}
