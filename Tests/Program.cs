@@ -1,5 +1,6 @@
 using System.IO;
 using ChordSheetConverter;
+using ChordSheetConverter.Domain;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Validation;
@@ -12,6 +13,50 @@ string directory = Path.Combine(Path.GetTempPath(), "ChordSheetTests-" + Guid.Ne
 Directory.CreateDirectory(directory);
 try
 {
+    var chordpro = new ChordProCodec();
+    var opensong = new OpenSongCodec();
+    var plain = new PlainTextCodec();
+    var song = chordpro.Read("{t: One: Two}\n{st: Subtitle}\n{artist: Artist}\n{soc: Refrain 2}\n[C/E]Hello [G7/B]world[C]\nOnly lyrics\n{eoc}\n{unknown: preserve}");
+    Check(song.Metadata.Title == "One: Two" && song.Metadata.SubTitle == "Subtitle" && song.Metadata.Artist == "Artist", "Metadata aliases/colons lost");
+    var lyric = song.Nodes.OfType<LyricLine>().First();
+    Check(lyric.Lyrics == "Hello world" && lyric.Chords.Select(c=>c.Offset).SequenceEqual(new[]{0,6,11}), "Wrong chord anchors");
+    Check(song.Nodes.OfType<SectionStart>().First().Kind == SectionKind.Chorus, "Section kind lost");
+    var moved = MusicTheory.Transpose(song,2,"D");
+    Check(moved.Nodes.OfType<LyricLine>().First().Chords.Select(c=>c.Symbol).SequenceEqual(new[]{"D/F#","A7/C#","D"}), "Slash chord transposition failed");
+    Check(song.Chords.First().Symbol == "C/E", "Transformation mutated original song");
+    var roundtrip = chordpro.Read(chordpro.Write(song));
+    Check(roundtrip.Nodes.OfType<LyricLine>().Select(SongText.Inline).SequenceEqual(song.Nodes.OfType<LyricLine>().Select(SongText.Inline)), "ChordPro round trip lost lyrics/anchors");
+    Check(roundtrip.Nodes.OfType<RawDirective>().Single().Text == "{unknown: preserve}", "Unknown directive lost");
+    Check(SongText.Inline(SongText.ParseInline("[C][G]abc[F]")) == "[C][G]abc[F]", "Same-offset/end chords lost");
+    Check(opensong.Read("<song><title>Rock &amp; Roll</title><lyrics> We &lt;3 music &amp; you</lyrics><presentation>V1 C</presentation></song>").Metadata.Title == "Rock & Roll", "XML entities broken");
+    var xmlSong = opensong.Read("<song><lyrics> We &lt;3 music &amp; you</lyrics><presentation>V1 C</presentation></song>");
+    Check(opensong.Read(opensong.Write(xmlSong)).Nodes.OfType<LyricLine>().First().Lyrics == "We <3 music & you", "XML write escaping broken");
+    Check(opensong.Read(opensong.Write(xmlSong)).OpenSongExtensions.Count == 1, "Native XML extension lost");
+    Check(opensong.Read("<song><lyrics></lyrics></song>").Nodes.Count > 0, "Empty lyrics rejected");
+    Check(opensong.Read("<song><lyrics> Old</lyrics></song>").Nodes.OfType<LyricLine>().Single().Lyrics == "Old", "Wrong first song");
+    var oldSong = opensong.Read("<song><lyrics> Old</lyrics></song>");
+    opensong.Read("<song><lyrics> New</lyrics></song>");
+    Check(oldSong.Nodes.OfType<LyricLine>().Single().Lyrics == "Old", "Shared song state");
+    Check(chordpro.Read("[C]New").Metadata.Title == "", "Stale metadata reused");
+    Check(plain.Read("[Chorus]\nC     G\nHello world\n").Nodes.OfType<LyricLine>().Single().Section == SectionKind.Chorus, "Plain text sections not recognised");
+    foreach(string symbol in new[]{"C/E","Bbmaj13/F","F#m7b5/C#","Ebadd11","G7(b9)","C6/9"})
+    for(int steps=-24;steps<=24;steps++)
+    {
+        string back=MusicTheory.Transpose(MusicTheory.Transpose(symbol,steps),-steps);
+        ChordSymbol.TryParse(symbol,out var a); ChordSymbol.TryParse(back,out var b);
+        Check(MusicTheory.Pitch(a.Root)==MusicTheory.Pitch(b.Root) && a.Suffix==b.Suffix &&
+            (a.Bass==null ? b.Bass==null : MusicTheory.Pitch(a.Bass)==MusicTheory.Pitch(b.Bass!)), "Transpose round trip failed: " + symbol);
+    }
+    Check(MusicTheory.Transpose("Bb",2)=="C", "Flat transpose failed");
+    Check(MusicTheory.Nashville("Am","A",CScales.ScaleType.NaturalMinor)=="1m", "Minor scale has wrong root");
+    Check(MusicTheory.Nashville("C/E","C",CScales.ScaleType.Major)=="1/3", "Nashville bass conversion failed");
+    Check(MusicTheory.Nashville("Bb","C",CScales.ScaleType.Major)=="b7", "Chromatic Nashville conversion failed");
+    Check(MusicTheory.Transpose("1/3",2)=="1/3", "Relative Nashville degree changed");
+    Check(MusicTheory.GuessKey(new[]{"Am","Dm","E7","Am"})=="Am", "Minor key suggestion failed");
+    Check(MusicTheory.GuessKey(new[]{"F","Bb","C","F"})=="F", "Flat key suggestion failed");
+    var unsupported = MusicTheory.Transpose(chordpro.Read("[C]Hi [Something]there"),2);
+    Check(unsupported.Chords.Last().Symbol=="Something" && unsupported.Warnings.Count>0, "Unknown chord lost");
+    Check(!SongText.Layout(new LyricLine("abc",new[]{new ChordAnchor("Cmaj7",0),new ChordAnchor("G",1)})).chords.Contains("Cmaj7G"), "Labels glued together");
     string template = Path.Combine(directory, "template.docx"), output = Path.Combine(directory, "output.docx");
     using (var doc = WordprocessingDocument.Create(template, WordprocessingDocumentType.Document))
     {
