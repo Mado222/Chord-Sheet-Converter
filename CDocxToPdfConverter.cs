@@ -1,154 +1,86 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 
+namespace ChordSheetConverter;
 
-namespace ChordSheetConverter
+public class DocxToPdfConverter
 {
-    public class DocxToPdfConverter
+    private readonly string? libreOfficePath;
+    public DocxToPdfConverter(string? libreOfficePath = null)
     {
-        private readonly string _libreOfficePath = @"C:\Program Files\LibreOffice\program\soffice.exe"; // Adjust this if LibreOffice is installed elsewhere
+        this.libreOfficePath = libreOfficePath ?? new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) }
+            .Select(p => Path.Combine(p, "LibreOffice", "program", "soffice.exe")).FirstOrDefault(File.Exists);
+    }
+    public bool IsWordInstalled() => Type.GetTypeFromProgID("Word.Application") != null;
+    public bool IsLibreOfficeInstalled() => libreOfficePath != null && File.Exists(libreOfficePath);
+    public bool IsAvailable => IsWordInstalled() || IsLibreOfficeInstalled();
 
-        // Method to check if Microsoft Word is installed
-        public bool IsWordInstalled()
+    public void ConvertDocxToPdf(string source, string output)
+    {
+        source = Path.GetFullPath(source);
+        output = Path.GetFullPath(output);
+        if (!File.Exists(source)) throw new FileNotFoundException("DOCX not found.", source);
+        Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+        string directory = Path.Combine(Path.GetTempPath(), "ChordSheetPdf-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
         {
-            try
-            {
-                // Check if Word Interop can be accessed
-                Type wordType = Type.GetTypeFromProgID("Word.Application");
-                return wordType != null;
-            }
-            catch
-            {
-                return false;
-            }
+            string pdf = Path.Combine(directory, Path.GetFileNameWithoutExtension(source) + ".pdf");
+            if (IsWordInstalled()) ConvertUsingWord(source, pdf);
+            else if (IsLibreOfficeInstalled()) ConvertUsingLibreOffice(source, directory);
+            else throw new InvalidOperationException("PDF export requires Microsoft Word or LibreOffice. The DOCX remains available.");
+            if (!File.Exists(pdf) || new FileInfo(pdf).Length == 0) throw new IOException("PDF conversion did not produce a document.");
+            File.Move(pdf, output, overwrite: true);
         }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+    private static object? Invoke(object target, string member, BindingFlags flags, params object[] args) =>
+        target.GetType().InvokeMember(member, flags, null, target, args);
 
-        // Method to check if LibreOffice is installed
-        public bool IsLibreOfficeInstalled()
+    private static void ConvertUsingWord(string source, string output)
+    {
+        object? application = null, documents = null, document = null;
+        try
         {
-            return File.Exists(_libreOfficePath);
+            var type = Type.GetTypeFromProgID("Word.Application") ?? throw new InvalidOperationException("Word is not installed.");
+            application = Activator.CreateInstance(type) ?? throw new InvalidOperationException("Cannot start Word.");
+            Invoke(application, "Visible", BindingFlags.SetProperty, false);
+            Invoke(application, "DisplayAlerts", BindingFlags.SetProperty, 0);
+            documents = Invoke(application, "Documents", BindingFlags.GetProperty) ?? throw new InvalidOperationException("Cannot access Word documents.");
+            document = Invoke(documents, "Open", BindingFlags.InvokeMethod, source, false, true) ?? throw new InvalidOperationException("Cannot open DOCX.");
+            Invoke(document, "ExportAsFixedFormat", BindingFlags.InvokeMethod, output, 17);
         }
-
-        // Main method to convert DOCX to PDF using Word or LibreOffice
-        public void ConvertDocxToPdf(string docxFilePath, string pdfOutputPath)
+        catch (Exception ex) { throw new IOException("Word PDF export failed: " + ex.Message, ex); }
+        finally
         {
-            if (IsWordInstalled())
-            {
-                ConvertDocxToPdfUsingWord(docxFilePath, pdfOutputPath);
-            }
-            else if (IsLibreOfficeInstalled())
-            {
-                ConvertDocxToPdfUsingLibreOffice(docxFilePath, pdfOutputPath);
-            }
-            else
-            {
-                throw new Exception("Neither Microsoft Word nor LibreOffice is installed.");
-            }
-        }
-
-        // Method to convert DOCX to PDF using Microsoft Word
-        private static void ConvertDocxToPdfUsingWord(string docxFilePath, string pdfOutputPath)
-        {
-            Type wordType = Type.GetTypeFromProgID("Word.Application") ?? throw new Exception("Microsoft Word is not installed on this machine.");
-            object wordApp = Activator.CreateInstance(wordType);
-            object? wordDoc = null;
-
-            try
-            {
-                // Set the Word application to be invisible
-                wordType.InvokeMember("Visible", BindingFlags.SetProperty, null, wordApp, new object[] { false });
-
-                // Open the DOCX file
-                object documents = wordType.InvokeMember("Documents", BindingFlags.GetProperty, null, wordApp, null);
-                wordDoc = documents.GetType().InvokeMember("Open", BindingFlags.InvokeMethod, null, documents, new object[] { docxFilePath });
-
-                // Save the document as PDF
-                object[] saveAsArgs = { pdfOutputPath, 17 /* WdSaveFormat.wdFormatPDF */ };
-                wordDoc.GetType().InvokeMember("SaveAs2", BindingFlags.InvokeMethod, null, wordDoc, saveAsArgs);
-
-                // Close the Word document
-                wordDoc.GetType().InvokeMember("Close", BindingFlags.InvokeMethod, null, wordDoc, new object[] { false });
-            }
-            catch (Exception ex)
-            {
-                throw new Exception("Error converting DOCX to PDF using Microsoft Word: " + ex.Message);
-            }
+            // Close only the objects created by this operation, never other Word processes.
+            try { if (document != null) Invoke(document, "Close", BindingFlags.InvokeMethod, false); }
+            catch (Exception ex) { Trace.TraceWarning("Word Close: {0}", ex.Message); }
             finally
             {
-                // Release COM objects to prevent memory leaks
-                if (wordDoc != null)
-                {
-                    Marshal.ReleaseComObject(wordDoc);
-                }
-
-                if (wordApp != null)
-                {
-                    wordType.InvokeMember("Quit", BindingFlags.InvokeMethod, null, wordApp, null);
-                    Marshal.ReleaseComObject(wordApp);
-                    wordApp = null;
-                }
-
-                // Ensure all Word processes are terminated
-                KillWinWordProcesses();
-            }
-
-            // Force garbage collection twice to release any remaining COM references
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-        }
-
-        // Helper to kill lingering Word processes
-        private static void KillWinWordProcesses()
-        {
-            foreach (var process in Process.GetProcessesByName("WINWORD"))
-            {
-                try
-                {
-                    process.Kill();
-                    process.WaitForExit();
-                }
-                catch
-                {
-                    // Ignore errors for processes that cannot be killed
-                }
-            }
-        }
-
-        // Method to convert DOCX to PDF using LibreOffice
-        private void ConvertDocxToPdfUsingLibreOffice(string docxFilePath, string pdfOutputPath)
-        {
-            string outputDirectory = Path.GetDirectoryName(pdfOutputPath);
-
-            try
-            {
-                // Step 1: Convert DOCX to PDF using LibreOffice
-                ProcessStartInfo libreOfficeProcess = new()
-                {
-                    FileName = _libreOfficePath,
-                    Arguments = $"--headless --convert-to pdf \"{docxFilePath}\" --outdir \"{outputDirectory}\"",
-                    CreateNoWindow = true,
-                    UseShellExecute = false
-                };
-                using (Process process = Process.Start(libreOfficeProcess))
-                {
-                    process.WaitForExit();
-                }
-
-                // Verify if the PDF was created
-                if (!File.Exists(pdfOutputPath))
-                {
-                    throw new Exception("PDF file not generated by LibreOffice.");
-                }
-            }
-            catch (Exception ex)
-            {
-                throw new Exception("Error converting DOCX to PDF using LibreOffice: " + ex.Message);
+                Release(document); Release(documents);
+                try { if (application != null) Invoke(application, "Quit", BindingFlags.InvokeMethod, false); }
+                catch (Exception ex) { Trace.TraceWarning("Word Quit: {0}", ex.Message); }
+                finally { Release(application); }
             }
         }
     }
+    private static void Release(object? value) { if (value != null && Marshal.IsComObject(value)) Marshal.ReleaseComObject(value); }
 
+    private void ConvertUsingLibreOffice(string source, string directory)
+    {
+        var start = new ProcessStartInfo(libreOfficePath!) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (string argument in new[] { "-env:UserInstallation=" + new Uri(Path.Combine(directory, "profile")).AbsoluteUri,
+            "--headless", "--convert-to", "pdf", "--outdir", directory, source }) start.ArgumentList.Add(argument);
+        using var process = Process.Start(start) ?? throw new IOException("Cannot start LibreOffice.");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(120_000)) { process.Kill(entireProcessTree: true); process.WaitForExit(); throw new TimeoutException("LibreOffice PDF export timed out."); }
+        if (process.ExitCode != 0) throw new IOException($"LibreOffice PDF export failed ({process.ExitCode}): {stderr.GetAwaiter().GetResult()}");
+        stdout.GetAwaiter().GetResult(); stderr.GetAwaiter().GetResult();
+    }
 }
+

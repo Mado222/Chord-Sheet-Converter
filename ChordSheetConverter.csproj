@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <Compile Remove="CDocxFormatter_old.cs" />
+    <Compile Remove="Tests/**/*.cs" />
   </ItemGroup>
 
   <ItemGroup>

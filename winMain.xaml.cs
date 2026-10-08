@@ -282,12 +282,16 @@ namespace ChordSheetConverter
 
         private void btConvert_Click(object sender, RoutedEventArgs e)
         {
+            try
+            {
             (string txt, List<CChordSheetLine> chordSheetLines) = allConverters.Convert(SourceFileFormatType, TargetFileFormatType, txtIn.Text);
             txtOut.Text = txt;
             if (TargetFileFormatType == FileFormatTypes.DOCX && chordSheetLines.Count > 0)
             {
                 buildDocx(chordSheetLines);
             }
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "Conversion failed", MessageBoxButton.OK, MessageBoxImage.Error); }
         }
 
         string UndoCache = "";
@@ -435,6 +439,18 @@ namespace ChordSheetConverter
 
         private void btSaveTarget_Click(object sender, RoutedEventArgs e)
         {
+            if (TargetFileFormatType == FileFormatTypes.DOCX)
+            {
+                try
+                {
+                    string path = getFilePathSaving(FileFormatTypes.DOCX, TargetFileSaved);
+                    if (path.Length == 0) return;
+                    var result = allConverters.Convert(SourceFileFormatType, FileFormatTypes.DOCX, txtIn.Text);
+                    ExportDocx(result.chordSheetLines, path, false);
+                }
+                catch (Exception ex) { MessageBox.Show(ex.Message, "Export failed", MessageBoxButton.OK, MessageBoxImage.Error); }
+                return;
+            }
             if (CAllConverters.FileExtensions.TryGetValue(TargetFileFormatType, out string[]? value))
             {
                 string[] extensions = value;
@@ -455,25 +471,31 @@ namespace ChordSheetConverter
             {
                 docxFilePath = customSettings.DefaultOutputDirectory;
             }
-            docxFilePath += @"\" + fileName + ".docx";
-            docxFilePath = docxFilePath.Replace(@"\\", @"\");
+            foreach (char c in Path.GetInvalidFileNameChars()) fileName = fileName.Replace(c, '_');
+            fileName = fileName.Trim().TrimEnd('.');
+            if (fileName.Length == 0) fileName = Path.GetFileNameWithoutExtension(SourceFileLoaded);
+            if (fileName.Length == 0) fileName = "Untitled";
+            docxFilePath = Path.Combine(docxFilePath, fileName + ".docx");
             
             if (File.Exists(docxFilePath) || String.IsNullOrEmpty(fileName))
                 docxFilePath = getFilePathSaving(fileFormatType: TargetFileFormatType, docxFilePath);
 
             if (docxFilePath != "") //User pressed Cancel?
             {
-                string templateFilePath = customSettings.DefaultTemplateDirectory + @"\" + cbTemplates.Text;
-                templateFilePath = templateFilePath.Replace(@"\\", @"\");
+                ExportDocx(chordSheetLines, docxFilePath, displayPdf);
+            }
+        }
 
-                
-                string ret = CDocxFormatter.ReplaceInTemplate(templateFilePath, docxFilePath, allConverters.GetConverter(FileFormatTypes.DOCX), chordSheetLines);
-                if (ret == "")
-                    DocxToPdf(docxFilePath, displayPdf);
-                else
-                {
-                    txtOut.Text = ret;
-                }
+        private void ExportDocx(List<CChordSheetLine> lines, string path, bool displayPdf)
+        {
+            string template = Path.Combine(customSettings.DefaultTemplateDirectory, cbTemplates.Text);
+            string error = CDocxFormatter.ReplaceInTemplate(template, path, allConverters.GetConverter(FileFormatTypes.DOCX), lines);
+            if (error.Length != 0) throw new IOException(error);
+            TargetFileSaved = path;
+            if (cbExportPdf.IsChecked == true)
+            {
+                try { DocxToPdf(path, displayPdf); }
+                catch (Exception ex) { MessageBox.Show($"DOCX saved: {path}\nPDF export failed: {ex.Message}", "PDF export", MessageBoxButton.OK, MessageBoxImage.Warning); }
             }
         }
 
