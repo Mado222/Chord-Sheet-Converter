@@ -2,6 +2,8 @@
 {
     public class CChordSheetLine
     {
+        internal Domain.SongNode? ModelNode { get; set; }
+        internal string? ModelText { get; set; }
         public static readonly string[] line_separators = ["\r\n", "\n"];
         //public static readonly string nonBreakingSpace = "\u00A0";
         //public static readonly char nonBreakingSpaceChar = '\u00A0';

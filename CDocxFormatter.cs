@@ -21,6 +21,17 @@ public class CDocxFormatter : CBasicConverter
     };
     public override Dictionary<string, string> PropertyMapTags => [];
     public override string Build(List<CChordSheetLine> lines) => GetLines(lines);
+    public static void Export(string templatePath, string outputPath, Domain.SongDocument song)
+    {
+        string error = ReplaceInTemplate(templatePath, outputPath, song.Metadata, Domain.SongLineAdapter.ToLegacy(song));
+        if (error.Length != 0) throw new IOException(error);
+    }
+    public override string Write(Domain.SongDocument song)
+    {
+        Metadata = song.Metadata with { };
+        LastWarnings = song.Warnings.ToArray();
+        return GetLines(Domain.SongLineAdapter.ToLegacy(song));
+    }
 
     // A failed export never replaces a good document.
     public static string ReplaceInTemplate<T>(string templatePath, string outputPath, T metadata, List<CChordSheetLine> lyrics)

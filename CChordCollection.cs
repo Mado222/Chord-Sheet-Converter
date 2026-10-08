@@ -42,7 +42,7 @@ namespace ChordSheetConverter
             foreach (var chord in allChords)
             {
                 // Add spaces to reach the chord's starting position
-                int spacesToAdd = chord.Position - currentPosition;
+                int spacesToAdd = Math.Max(chord.Position - currentPosition, chordLine.Length == 0 ? 0 : 1);
                 if (spacesToAdd > 0)
                 {
                     chordLine.Append(' ', spacesToAdd);
@@ -50,7 +50,7 @@ namespace ChordSheetConverter
 
                 // Append the chord and update the current position
                 chordLine.Append(chord.Chord);
-                currentPosition = chord.Position + chord.Chord.Length;
+                currentPosition = chordLine.Length;
             }
             return chordLine.ToString();
         }

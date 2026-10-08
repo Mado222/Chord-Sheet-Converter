@@ -1,121 +1,69 @@
-﻿using static ChordSheetConverter.CScales;
+using ChordSheetConverter.Domain;
 
-namespace ChordSheetConverter
+namespace ChordSheetConverter;
+
+public class CAllConverters
 {
-    public class CAllConverters
+    public enum FileFormatTypes { ChordPro,UltimateGuitar,OpenSong,DOCX }
+    public static Dictionary<FileFormatTypes,string[]> FileExtensions { get; } = new()
     {
-        public enum FileFormatTypes
-        {
-            ChordPro,
-            UltimateGuitar,
-            OpenSong,
-            DOCX
-        }
-
-        // Dictionary mapping FileFormatTypes to their respective file extensions
-        private static readonly Dictionary<FileFormatTypes, string[]> _fileExtensions = new()
-    {
-        { FileFormatTypes.UltimateGuitar, new[] { ".txt" } },
-        { FileFormatTypes.OpenSong, new[] { ".xml", "*"} },
-        { FileFormatTypes.ChordPro, new[] { ".cho", ".chopro" } },
-        { FileFormatTypes.DOCX, new[] { ".docx"}}
+        [FileFormatTypes.ChordPro]=[".cho",".chopro",".crd"],[FileFormatTypes.UltimateGuitar]=[".txt"],
+        [FileFormatTypes.OpenSong]=[".xml",""],[FileFormatTypes.DOCX]=[".docx"]
     };
-
-        public static Dictionary<FileFormatTypes, string[]> FileExtensions => _fileExtensions;
-
-
-        private readonly Dictionary<FileFormatTypes, IChordSheetAnalyzer> AllFormats = new()
+    private readonly Dictionary<FileFormatTypes,IChordSheetAnalyzer> converters=new()
+    {
+        [FileFormatTypes.ChordPro]=new CChordPro(),[FileFormatTypes.UltimateGuitar]=new CUltimateGuitar(),
+        [FileFormatTypes.OpenSong]=new COpenSong(),[FileFormatTypes.DOCX]=new CDocxFormatter()
+    };
+    public SongDocument? LastSong { get; private set; }
+    public IReadOnlyList<SongWarning> Warnings => LastSong?.Warnings ?? (IReadOnlyList<SongWarning>)Array.Empty<SongWarning>();
+    public IChordSheetAnalyzer GetConverter(FileFormatTypes format) => converters[format];
+    public void ReplaceConverterWithNewObject(FileFormatTypes format) => converters[format]=format switch
+    {
+        FileFormatTypes.ChordPro=>new CChordPro(),FileFormatTypes.OpenSong=>new COpenSong(),
+        FileFormatTypes.UltimateGuitar=>new CUltimateGuitar(),FileFormatTypes.DOCX=>new CDocxFormatter(),
+        _=>throw new ArgumentOutOfRangeException(nameof(format))
+    };
+    public SongDocument Read(FileFormatTypes format,string text) => LastSong=GetConverter(format).Read(text);
+    public string Write(FileFormatTypes format,SongDocument song)
+    {
+        LastSong=song;
+        SongFormat? target=format switch { FileFormatTypes.ChordPro=>SongFormat.ChordPro,FileFormatTypes.OpenSong=>SongFormat.OpenSong,FileFormatTypes.UltimateGuitar=>SongFormat.PlainText,_=>null };
+        foreach(var raw in song.Nodes.OfType<RawDirective>().Where(r=>r.Format!=target))
         {
-    { FileFormatTypes.UltimateGuitar, new CUltimateGuitar() },
-    { FileFormatTypes.OpenSong, new COpenSong() },
-    { FileFormatTypes.ChordPro, new CChordPro() },
-    { FileFormatTypes.DOCX, new CDocxFormatter() }
-    // You could also add more formats like DOCX later if needed
-};
-
-        // Function to replace an object in the dictionary with a new instance based on formatType
-        public void ReplaceConverterWithNewObject(FileFormatTypes formatType)
+            var warning=new SongWarning(raw.SourceLine,"Unsupported directive is retained as text/comment in the output: " + raw.Text);
+            if(!song.Warnings.Contains(warning)) song.Warnings.Add(warning);
+        }
+        if(target!=SongFormat.OpenSong && song.OpenSongExtensions.Count>0)
         {
-            // Replace the object in the dictionary with a new instance based on the formatType
-            AllFormats[formatType] = formatType switch
-            {
-                FileFormatTypes.UltimateGuitar => new CUltimateGuitar(),
-                FileFormatTypes.OpenSong => new COpenSong(),
-                FileFormatTypes.ChordPro => new CChordPro(),
-                FileFormatTypes.DOCX => new CDocxFormatter(),
-                _ => throw new ArgumentException("Invalid FileFormatType"),
-            };
-            Console.WriteLine($"Replaced converter for {formatType} with a new object.");
+            var warning=new SongWarning(0,"Native OpenSong XML fields have no equivalent in this output format.");
+            if(!song.Warnings.Contains(warning)) song.Warnings.Add(warning);
         }
-
-        public IChordSheetAnalyzer GetConverter(FileFormatTypes format)
-        { 
-            return AllFormats[format];
-        }
-        public List<CChordSheetLine> Analyze(FileFormatTypes formatType, string text)
-        {
-            var res = AllFormats[formatType].Analyze(text);
-            return res;
-        }
-
-        public List<CChordSheetLine> Analyze(FileFormatTypes formatType, string[] lines)
-        {
-            return AllFormats[formatType].Analyze(lines);
-        }
-
-        public string Build(FileFormatTypes formatType, List<CChordSheetLine> chordSheetLines)
-        {
-            return AllFormats[formatType].Build (chordSheetLines);
-        }
-
-        public (string newSong, List<CChordSheetLine> chordSheetLines) Convert(FileFormatTypes sourceFormatType, FileFormatTypes targetFormatType, string text)
-        {
-            List<CChordSheetLine> chordSheetLines = AllFormats[sourceFormatType].Analyze(text);
-            if (sourceFormatType != targetFormatType)
-                ReplaceConverterWithNewObject(targetFormatType);
-            AllFormats[targetFormatType].CopyPropertiesFrom(GetConverter(sourceFormatType));
-            string newSong = AllFormats[targetFormatType].Build(chordSheetLines);
-            return (newSong, chordSheetLines);
-        }
-
-        public void CopyPropertiesFrom<TSource>(FileFormatTypes targetFormatType, TSource source)
-        {
-            AllFormats[targetFormatType].CopyPropertiesFrom(source);
-        }
-
-        public string UpdateTags(FileFormatTypes sourceFormatType, string textIn, bool showInputWindow = true)
-        {
-            if (showInputWindow)
-            {
-                var inputWindow = new InputWindow(AllFormats[sourceFormatType]);
-                if (inputWindow.ShowDialog() == true)
-                {
-                    // The docxFormatter object now contains the updated values from the input window.
-                }
-            }
-            return AllFormats[sourceFormatType].UpdateTags(textIn);
-        }
-
-        public (CChordCollection chords, string lyrics) ExtractChords(FileFormatTypes sourceFormatType, string line)
-        {
-            return AllFormats[sourceFormatType].ExtractChords(line);
-        }
-
-        public string [] ExtractAllChords(FileFormatTypes sourceFormatType, string[] text)
-        {
-            List <string> allchords = [];
-
-            foreach (string line in text)
-            {
-                (CChordCollection chords, string _) = ExtractChords(sourceFormatType, line);
-
-                if (chords != null && chords.Any())
-                {
-                    foreach (CChord chord in chords)
-                        allchords.Add(chord.Chord);
-                }
-            }
-            return [.. allchords];
-        }
+        return GetConverter(format).Write(song);
     }
+    public List<CChordSheetLine> Analyze(FileFormatTypes format,string text) => SongLineAdapter.ToLegacy(Read(format,text));
+    public List<CChordSheetLine> Analyze(FileFormatTypes format,string[] lines) => Analyze(format,CBasicConverter.LinesToString(lines));
+    public string Build(FileFormatTypes format,List<CChordSheetLine> lines) => Write(format,SongLineAdapter.FromLegacy(lines,GetConverter(format).Metadata));
+    public (string newSong,List<CChordSheetLine> chordSheetLines) Convert(FileFormatTypes source,FileFormatTypes target,string text)
+    {
+        var song=Read(source,text);
+        string output=Write(target,song);
+        return (output,SongLineAdapter.ToLegacy(song));
+    }
+    public void CopyPropertiesFrom<T>(FileFormatTypes target,T source) => GetConverter(target).CopyPropertiesFrom(source);
+    public string UpdateTags(FileFormatTypes format,string text,bool showInputWindow=true)
+    {
+        var converter=GetConverter(format);
+        if(showInputWindow)
+        {
+            converter.Read(text);
+            var original=converter.Metadata with {};
+            if(new InputWindow(converter).ShowDialog()!=true) { converter.Metadata=original; return text; }
+        }
+        string result=converter.UpdateTags(text);
+        LastSong=converter.Read(result);
+        return result;
+    }
+    public (CChordCollection chords,string lyrics) ExtractChords(FileFormatTypes format,string line) => GetConverter(format).ExtractChords(line);
+    public string[] ExtractAllChords(FileFormatTypes format,string[] text) => Read(format,CBasicConverter.LinesToString(text)).Chords.Select(c=>c.Symbol).ToArray();
 }

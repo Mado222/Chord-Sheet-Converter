@@ -5,6 +5,11 @@ namespace ChordSheetConverter
 {
     public interface IChordSheetAnalyzer
     {
+        Domain.SongMetadata Metadata { get; set; }
+        IReadOnlyList<Domain.SongWarning> LastWarnings { get; }
+        Domain.SongDocument Read(string text);
+        string Write(Domain.SongDocument song);
+        string Comment { get; set; }
         string Title { get; set; }
         string Composer { get; set; }
         string Copyright { get; set; }

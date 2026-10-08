@@ -1,42 +1,16 @@
-﻿using System.Collections.Generic;
-using static ChordSheetConverter.CScales;
-using EnLineType = ChordSheetConverter.CChordSheetLine.EnLineType;
+using ChordSheetConverter.Domain;
 
-namespace ChordSheetConverter
+namespace ChordSheetConverter;
+
+public class CUltimateGuitar : CBasicConverter
 {
-    public class CUltimateGuitar: CBasicConverter
+    private static readonly PlainTextCodec Codec=new();
+    protected override ISongReader Reader => Codec;
+    protected override ISongWriter Writer => Codec;
+    public override (CChordCollection chords,string lyrics) ExtractChords(string text)
     {
-
-        public override List<CChordSheetLine> Analyze(string[] lines) //returns chordSheetLines
-        {
-            List<CChordSheetLine> ret = [];
-            foreach (string l in  lines)
-            {
-                var res = IsChordLine(l);
-                if (res is not null)
-                {
-                    //Chord line
-                    ret.Add(new CChordSheetLine(EnLineType.ChordLineVerse, l));
-                }
-                else
-                {
-                    ret.Add(new CChordSheetLine(EnLineType.TextLine, l));
-                }
-            }
-            return ret;
-        }
-
-        public override List<CChordSheetLine> Analyze(string text) //returns chordSheetLines
-        {
-            return Analyze (StringToLines(text));
-        }
-
-        // Define a class to hold section information
-        private class SectionInfo(string startTag, string endTag, string comment)
-        {
-            public string StartTag { get; } = startTag;
-            public string EndTag { get; } = endTag;
-            public string Comment { get; } = comment;
-        }
+        var chords=new CChordCollection();
+        if(IsChordLine(text)!=null) foreach(var anchor in SongText.PositionedChords(text)) chords.AddChord(new(anchor.Symbol,anchor.Offset));
+        return (chords,text);
     }
 }

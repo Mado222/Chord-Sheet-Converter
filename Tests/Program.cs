@@ -57,6 +57,22 @@ try
     var unsupported = MusicTheory.Transpose(chordpro.Read("[C]Hi [Something]there"),2);
     Check(unsupported.Chords.Last().Symbol=="Something" && unsupported.Warnings.Count>0, "Unknown chord lost");
     Check(!SongText.Layout(new LyricLine("abc",new[]{new ChordAnchor("Cmaj7",0),new ChordAnchor("G",1)})).chords.Contains("Cmaj7G"), "Labels glued together");
+    Check(new CChordPro().Transpose("[C]Hello [G]world",steps:2)=="[D]Hello [A]world", "ChordPro facade transposition failed");
+    Check(new CChordPro().Transpose("[C/E]Hello",new TranspositionParameters {SourceKey="C",TargetKey="D"}).Contains("[D/F#]"), "Advanced transpose failed");
+    Check(((IChordSheetAnalyzer)new CChordPro()).ExtractChords("[C]Hi[G]").chords.Count==2, "Interface dispatch lost chords");
+    Check(((IChordSheetAnalyzer)new CChordPro()).ConverToNashville("[C/E]Hi", "C")=="[1/3]Hi", "Interface Nashville conversion empty");
+    Check(new CUltimateGuitar().Transpose("C G\nHello",steps:2).Contains("D A"), "Plain text transpose empty");
+    var all=new CAllConverters();
+    var converted=all.Convert(CAllConverters.FileFormatTypes.ChordPro,CAllConverters.FileFormatTypes.DOCX,"[C]Hello\nOnly lyrics");
+    Check(converted.newSong.Contains("Hello") && converted.newSong.Contains("Only lyrics"), "Unsectioned DOCX text lost");
+    Check(new COpenSong().Transpose("<song><key>C</key><lyrics>.C\n Hello</lyrics></song>",steps:2).Contains("<key>D</key>"), "Key metadata not updated");
+    Check(new COpenSong().Transpose("<song><lyrics>.C   Fmaj13   Unknown\n Hi</lyrics></song>",steps:2).Contains("Unknown"), "Unsupported token erased whole line");
+    var adapter=new CChordPro();
+    var anchored=adapter.Analyze("[C][G]abc[F]");
+    Check(adapter.Build(anchored)=="[C][G]abc[F]", "Legacy adapter lost semantic offsets");
+    var info=new CChordPro {Title="New"};
+    Check(info.UpdateTags("{title: Old}\n[C]Hi").StartsWith("{title: New}"), "Metadata editor failed to update tags");
+    Check(CScales.Transpose("Am",new TranspositionParameters {SourceKey="A",TargetKey="A",SourceScaleType=CScales.ScaleType.NaturalMinor,TargetScaleType=CScales.ScaleType.NaturalMinor})=="Am", "Same-key transpose changed quality");
     string template = Path.Combine(directory, "template.docx"), output = Path.Combine(directory, "output.docx");
     using (var doc = WordprocessingDocument.Create(template, WordprocessingDocumentType.Document))
     {
