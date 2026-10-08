@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**</DefaultItemExcludes>
     <Platforms>AnyCPU;x64;x86</Platforms>
     <AssemblyVersion>2.1.0.0</AssemblyVersion>
   </PropertyGroup>

@@ -1,4 +1,4 @@
-﻿using Microsoft.Win32;
+using Microsoft.Win32;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,7 +12,7 @@ namespace ChordSheetConverter
     /// <summary>
     /// Interaction logic for MainWindow.xaml
     /// </summary>
-    /// 
+    ///
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>")]
     public partial class MainWindow : System.Windows.Window
     {
@@ -30,7 +30,7 @@ namespace ChordSheetConverter
 
         private MyPdfViewer? docViewerWindow = null;
 
-        private readonly winBatchProcessing winBatchProcessing = new  ();
+
 
         private readonly TranspositionParameters transpositionParams;
 
@@ -79,18 +79,23 @@ namespace ChordSheetConverter
             cbNashvilleScaleType.ItemsSource = Enum.GetValues(enumType: typeof(ScaleType));
             cbNashvilleScaleType.SelectedIndex = 0;
 
-            customSettings.LoadSettings();
-            loadTemplatesToComboBox(cbTemplates, customSettings);
+            try
+            {
+                customSettings.LoadSettings();
+                loadTemplatesToComboBox(cbTemplates, customSettings);
+                if (customSettings.LoadWarning != null) txtStatus.Text = customSettings.LoadWarning;
+            }
+            catch (Exception ex) { ShowError("Startup settings", ex); }
             updateGUI();
 
-            winBatchProcessing.SavingPath = customSettings.DefaultOutputDirectory;
-            winBatchProcessing.Visibility = Visibility.Collapsed;
+
+
         }
 
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
-            docViewerWindow?.Close();
-            winBatchProcessing?.Close();
+            if (docViewerWindow != null) { docViewerWindow.ClosePermanently = true; docViewerWindow.Close(); }
+
         }
 
 
@@ -240,28 +245,13 @@ namespace ChordSheetConverter
             if (ffts is not null)
             {
                 SetTargetRB((FileFormatTypes)ffts);
-                txtIn.Text = "";
+                txtOut.Clear();
             }
         }
 
-        private void SetTargetRB(FileFormatTypes ffts)
+        private void SetTargetRB(FileFormatTypes source)
         {
-            List<FileFormatTypes> excludedValues = [ffts];
-            switch (ffts)
-            {
-                case FileFormatTypes.UltimateGuitar:
-                            excludedValues.Add(FileFormatTypes.DOCX);
-                    excludedValues.Add(FileFormatTypes.ChordPro);
-                    break;
-                case FileFormatTypes.OpenSong:
-                    excludedValues.Add(FileFormatTypes.UltimateGuitar);
-                    break;
-                case FileFormatTypes.ChordPro:
-                    excludedValues.Clear();
-                    excludedValues.Add(FileFormatTypes.UltimateGuitar);
-                    break;
-            }
-            CreateRadioButtonsFromEnum(gbTarget, FileFormatTypes.OpenSong, RadioButton_CheckedChanged_Target, [.. excludedValues]); //Target does not care
+            CreateRadioButtonsFromEnum(gbTarget, FileFormatTypes.DOCX, RadioButton_CheckedChanged_Target, []);
         }
 
         private void RadioButton_CheckedChanged_Target(object sender, EventArgs e)
@@ -280,47 +270,73 @@ namespace ChordSheetConverter
 
         #region GUI_CallBacks
 
-        private void btConvert_Click(object sender, RoutedEventArgs e)
+        private async void btConvert_Click(object sender, RoutedEventArgs e)
         {
             try
             {
-            (string txt, List<CChordSheetLine> chordSheetLines) = allConverters.Convert(SourceFileFormatType, TargetFileFormatType, txtIn.Text);
-            txtOut.Text = txt;
-            if (TargetFileFormatType == FileFormatTypes.DOCX && chordSheetLines.Count > 0)
-            {
-                buildDocx(chordSheetLines);
+                var result = allConverters.Convert(SourceFileFormatType, TargetFileFormatType, txtIn.Text);
+                txtOut.Text = result.newSong;
+                if (TargetFileFormatType == FileFormatTypes.DOCX) await buildDocx(result.chordSheetLines);
+                ShowWarnings(allConverters.Warnings);
             }
-            }
-            catch (Exception ex) { MessageBox.Show(ex.Message, "Conversion failed", MessageBoxButton.OK, MessageBoxImage.Error); }
+            catch (Exception ex) { ShowError("Conversion", ex); }
         }
 
+        private void ShowError(string operation, Exception ex) =>
+            MessageBox.Show(ex.Message, operation + " failed", MessageBoxButton.OK, MessageBoxImage.Error);
+
+        private void ShowWarnings(IEnumerable<ChordSheetConverter.Domain.SongWarning> warnings)
+        {
+            var items = warnings.ToArray();
+            txtStatus.Text = items.Length == 0 ? "Ready" : string.Join(Environment.NewLine, items.Take(10).Select(w =>
+                (w.Line > 0 ? $"Line {w.Line}: " : "") + w.Message)) + (items.Length > 10 ? $"\n… {items.Length} warnings" : "");
+        }
+
+        private TranspositionParameters? undoParameters;
         string UndoCache = "";
         private void btTranspose_Click(object sender, RoutedEventArgs e)
         {
-            UndoCache = txtIn.Text;
-            btTransposeUndo.IsEnabled = true;
-            if ((bool) cbTranspose!.IsChecked!)
+            try
             {
-                if (tabControlTranspose.SelectedIndex == 0)
+                string original = txtIn.Text;
+                var snapshot = transpositionParams.Copy();
+                var converter = allConverters.GetConverter(SourceFileFormatType);
+                string result;
+                if (cbTranspose.IsChecked == true)
                 {
-                    txtIn.Text = allConverters.GetConverter(SourceFileFormatType).Transpose(txtIn.Text, null, (int) cbTransposeSteps.SelectedItem);
+                    transpositionParams.TargetScaleType = transpositionParams.SourceScaleType;
+                    transpositionParams.TargetMode = transpositionParams.SourceMode;
+                    result = tabControlTranspose.SelectedIndex == 0
+                        ? converter.Transpose(original, steps: (int)cbTransposeSteps.SelectedItem)
+                        : converter.Transpose(original, transpositionParams);
                 }
-                else
+                else if (cbNashville.IsChecked == true)
                 {
-                    txtIn.Text = allConverters.GetConverter(SourceFileFormatType).Transpose(txtIn.Text, transpositionParams);
-                    cbSourceKey.SelectedItem = cbTartgetKey.SelectedItem;
+                    string key = cbNashvilleKey.SelectedItem as string ?? throw new InvalidOperationException("Select a Nashville key.");
+                    result = converter.ConverToNashville(original, key, (ScaleType)cbNashvilleScaleType.SelectedItem);
                 }
+                else return;
+                UndoCache = original;
+                undoParameters = snapshot;
+                txtIn.Text = result;
+                txtOut.Clear();
+                btTransposeUndo.IsEnabled = true;
+                if (cbTranspose.IsChecked == true && tabControlTranspose.SelectedIndex != 0)
+                    transpositionParams.SourceKey = transpositionParams.TargetKey;
+                ShowWarnings(converter.LastWarnings);
             }
-            else if (cbNashville.IsChecked == true)
-            {
-                txtIn.Text = allConverters.GetConverter(SourceFileFormatType).ConverToNashville(txtIn.Text, (string)cbNashvilleKey.SelectedItem, (ScaleType)cbNashvilleScaleType.SelectedItem);
-            }
+            catch (Exception ex) { ShowError("Chord transformation", ex); }
         }
+
         private void btTransposeUndo_Click(object sender, RoutedEventArgs e)
         {
             txtIn.Text = UndoCache;
+            if (undoParameters != null) transpositionParams.Apply(undoParameters);
             btTransposeUndo.IsEnabled = false;
             UndoCache = "";
+            undoParameters = null;
+            txtOut.Clear();
+            txtStatus.Text = "Transformation undone";
         }
 
         private void cbNashville_Checked(object sender, RoutedEventArgs e)
@@ -350,28 +366,29 @@ namespace ChordSheetConverter
         {
             if (isChecked)
             {
-                keyComboBox.ItemsSource = chromaticScale; // Populate the combobox with the chromatic scale
-
-                // Extract chords from the input text
-                string[] chords = allConverters.ExtractAllChords(SourceFileFormatType, CBasicConverter.StringToLines(txtIn.Text));
-                string key = GuessKey(chords);
-
-                if (key != null)
+                try
                 {
-                    keyComboBox.SelectedItem = key; // Select the guessed key
-                    if (targetKeyComboBox != null)
+                    string key = "C";
+                    if (!string.IsNullOrWhiteSpace(txtIn.Text))
                     {
-                        targetKeyComboBox.SelectedItem = key; // Set the same key for the target combobox
+                        var song = allConverters.Read(SourceFileFormatType, txtIn.Text);
+                        key = song.Metadata.Key.Length > 0 ? song.Metadata.Key : GuessKey(song.Chords.Select(c => c.Symbol).ToArray());
+                        if (key.Length == 0) key = "C";
                     }
-                }
-                else
-                {
-                    keyComboBox.SelectedIndex = 0; // Default to the first key if no guess
-                    if (targetKeyComboBox != null)
+                    bool minor = key.EndsWith('m');
+                    string root = minor ? key[..^1] : key;
+                    if (!chromaticScale.Contains(root)) root = "C";
+                    keyComboBox.SelectedItem = root;
+                    if (targetKeyComboBox != null) targetKeyComboBox.SelectedItem = root;
+                    if (minor)
                     {
-                        targetKeyComboBox.SelectedIndex = 0; // Default for target combobox as well
+                        transpositionParams.SourceScaleType = transpositionParams.TargetScaleType = ScaleType.NaturalMinor;
+                        cbNashvilleScaleType.SelectedItem = ScaleType.NaturalMinor;
                     }
+                    else transpositionParams.SourceScaleType = transpositionParams.TargetScaleType = ScaleType.Major;
+                    txtStatus.Text = "Key proposal: " + key + " (editable)";
                 }
+                catch (Exception ex) { ShowError("Key detection", ex); keyComboBox.SelectedItem = "C"; }
             }
             updateGUI();
         }
@@ -386,46 +403,51 @@ namespace ChordSheetConverter
 
         private void btSettings_Click(object sender, RoutedEventArgs e)
         {
-            var settingsWindow = new SettingsWindow(customSettings);
-            if (settingsWindow.ShowDialog() == true)
+            try
             {
-                customSettings.SaveSettings(); // Save the updated settings
-                winBatchProcessing.SavingPath = customSettings.DefaultOutputDirectory;
+                if (new SettingsWindow(customSettings).ShowDialog() == true)
+                {
+                    loadTemplatesToComboBox(cbTemplates, customSettings);
+
+                }
             }
+            catch (Exception ex) { ShowError("Settings", ex); }
+        }
+
+        private void btBatch_Click(object sender, RoutedEventArgs e)
+        {
+            var options = new SongFileOptions(SourceFileFormatType, TargetFileFormatType,
+                Path.Combine(customSettings.DefaultTemplateDirectory, cbTemplates.Text),
+                cbTranspose.IsChecked == true && tabControlTranspose.SelectedIndex == 0 ? (int?)cbTransposeSteps.SelectedItem : null,
+                cbTranspose.IsChecked == true && tabControlTranspose.SelectedIndex != 0 ? transpositionParams.Copy() : null,
+                cbNashville.IsChecked == true ? cbNashvilleKey.SelectedItem as string : null,
+                (ScaleType)cbNashvilleScaleType.SelectedItem, cbExportPdf.IsChecked == true);
+            if (options.Transposition != null) options.Transposition.TargetScaleType = options.Transposition.SourceScaleType;
+            new winBatchProcessing { Owner = this, SavingPath = customSettings.DefaultOutputDirectory, Options = options }.ShowDialog();
         }
 
         private void btLoadSource_Click(object sender, RoutedEventArgs e)
         {
-            // Open a file dialog with specified extensions and load content into TextBox
-            SourceFileLoaded = getFilePathLoading(SourceFileFormatType, "");
-
-            // Open the dialog and check if the user selected a file
-            if (SourceFileLoaded != "")
+            try
             {
-                // Load the selected file content into the TextBox
-                string fileContent = File.ReadAllText(SourceFileLoaded);
-                fileContent = fileContent.Replace("<lyrics>", "<lyrics>" + Environment.NewLine);
-                fileContent = fileContent.Replace("</lyrics>", Environment.NewLine + "</lyrics>");
-                string[] lines = CBasicConverter.StringToLines(fileContent);
-                for (int i = 0; i < lines.Length; i++)
-                {
-                    if (lines[i].StartsWith(' '))
-                    {
-                        // Replace the first space with a non-breaking space
-                        lines[i] = string.Concat(CChordSheetLine.nonBreakingSpace, lines[i].AsSpan(1));
-                    }
-                }
-                txtIn.Text = CBasicConverter.LinesToString(lines);  // Load the file content as plain text
+                string path = getFilePathLoading(SourceFileFormatType, "");
+                if (path.Length == 0) return;
+                string text = File.ReadAllText(path);
+                txtIn.Text = text;
+                SourceFileLoaded = path;
+                txtOut.Clear();
+                UndoCache = "";
+                btTransposeUndo.IsEnabled = false;
+                allConverters.ReplaceConverterWithNewObject(SourceFileFormatType);
+                txtStatus.Text = "Loaded: " + path;
             }
-
-            txtOut.Text = "";
-            allConverters.ReplaceConverterWithNewObject(SourceFileFormatType);  //Start from scratch with this object
-            //loadedChordSheetLines = allConverters.analyze(SourceFileFormatType, lines);
+            catch (Exception ex) { ShowError("Load", ex); }
         }
 
         private void btAddInfo_Click(object sender, RoutedEventArgs e)
         {
-            txtIn.Text = allConverters.UpdateTags(SourceFileFormatType, txtIn.Text);
+            try { txtIn.Text = allConverters.UpdateTags(SourceFileFormatType, txtIn.Text); txtOut.Clear(); }
+            catch (Exception ex) { ShowError("Song information", ex); }
         }
 
         private void btSaveSource_Click(object sender, RoutedEventArgs e)
@@ -437,7 +459,7 @@ namespace ChordSheetConverter
         {
         }
 
-        private void btSaveTarget_Click(object sender, RoutedEventArgs e)
+        private async void btSaveTarget_Click(object sender, RoutedEventArgs e)
         {
             if (TargetFileFormatType == FileFormatTypes.DOCX)
             {
@@ -446,7 +468,7 @@ namespace ChordSheetConverter
                     string path = getFilePathSaving(FileFormatTypes.DOCX, TargetFileSaved);
                     if (path.Length == 0) return;
                     var result = allConverters.Convert(SourceFileFormatType, FileFormatTypes.DOCX, txtIn.Text);
-                    ExportDocx(result.chordSheetLines, path, false);
+                    await ExportDocx(result.chordSheetLines, path, false);
                 }
                 catch (Exception ex) { MessageBox.Show(ex.Message, "Export failed", MessageBoxButton.OK, MessageBoxImage.Error); }
                 return;
@@ -462,11 +484,11 @@ namespace ChordSheetConverter
 
         #region HelperFunctions
 
-        public void buildDocx(List<CChordSheetLine> chordSheetLines, string outputPath = "", bool displayPdf = true)
+        public async Task buildDocx(List<CChordSheetLine> chordSheetLines, string outputPath = "", bool displayPdf = true)
         {
             string docxFilePath = outputPath;
             string fileName = allConverters.GetConverter(FileFormatTypes.DOCX).Title;
-            
+
             if (string.IsNullOrEmpty(outputPath))
             {
                 docxFilePath = customSettings.DefaultOutputDirectory;
@@ -476,50 +498,42 @@ namespace ChordSheetConverter
             if (fileName.Length == 0) fileName = Path.GetFileNameWithoutExtension(SourceFileLoaded);
             if (fileName.Length == 0) fileName = "Untitled";
             docxFilePath = Path.Combine(docxFilePath, fileName + ".docx");
-            
+
             if (File.Exists(docxFilePath) || String.IsNullOrEmpty(fileName))
                 docxFilePath = getFilePathSaving(fileFormatType: TargetFileFormatType, docxFilePath);
 
             if (docxFilePath != "") //User pressed Cancel?
             {
-                ExportDocx(chordSheetLines, docxFilePath, displayPdf);
+                await ExportDocx(chordSheetLines, docxFilePath, displayPdf);
             }
         }
 
-        private void ExportDocx(List<CChordSheetLine> lines, string path, bool displayPdf)
+        private async Task ExportDocx(List<CChordSheetLine> lines, string path, bool displayPdf)
         {
-            string template = Path.Combine(customSettings.DefaultTemplateDirectory, cbTemplates.Text);
-            string error = CDocxFormatter.ReplaceInTemplate(template, path, allConverters.GetConverter(FileFormatTypes.DOCX), lines);
-            if (error.Length != 0) throw new IOException(error);
+            var song = allConverters.LastSong ?? ChordSheetConverter.Domain.SongLineAdapter.FromLegacy(lines, allConverters.GetConverter(FileFormatTypes.DOCX).Metadata);
+            CDocxFormatter.Export(Path.Combine(customSettings.DefaultTemplateDirectory, cbTemplates.Text), path, song);
             TargetFileSaved = path;
+            txtStatus.Text = "DOCX saved: " + path;
             if (cbExportPdf.IsChecked == true)
             {
-                try { DocxToPdf(path, displayPdf); }
+                btConvert.IsEnabled = btSaveTarget.IsEnabled = false;
+                try { await DocxToPdf(path, displayPdf); }
                 catch (Exception ex) { MessageBox.Show($"DOCX saved: {path}\nPDF export failed: {ex.Message}", "PDF export", MessageBoxButton.OK, MessageBoxImage.Warning); }
+                finally { btConvert.IsEnabled = btSaveTarget.IsEnabled = true; }
             }
         }
 
-        private void DocxToPdf(string docxFilePath, bool displayPdf = true )
+        private async Task DocxToPdf(string docxFilePath, bool displayPdf = true)
         {
-            DocxToPdfConverter docxToXpsConverter = new();
-
-            // Convert DOCX to PDF
             string pdfOutputPath = Path.ChangeExtension(docxFilePath, "pdf");
-            docxToXpsConverter.ConvertDocxToPdf(docxFilePath, pdfOutputPath);
-
+            await new DocxToPdfConverter().ConvertDocxToPdfAsync(docxFilePath, pdfOutputPath);
             if (displayPdf)
             {
-                // Create Document Viewer Window
-                docViewerWindow ??= new();
-
-                // Load the pdf file
+                docViewerWindow ??= new MyPdfViewer { Owner = this };
                 docViewerWindow.DisplayPdf(pdfOutputPath);
-
-                // Show the window
                 docViewerWindow.Show();
             }
         }
-
 
         private static void DoEvents() => System.Windows.Application.Current.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.Background, new Action(static delegate { }));
         #endregion
@@ -589,7 +603,7 @@ namespace ChordSheetConverter
             // Set the initial directory and file name if provided
             if (!string.IsNullOrEmpty(defaultFilePath))
             {
-                string directory = Path.GetDirectoryName(defaultFilePath);  // Get directory
+                string? directory = Path.GetDirectoryName(defaultFilePath);  // Get directory
                 string fileName = Path.GetFileName(defaultFilePath);        // Get just the file name
 
                 if (!string.IsNullOrEmpty(directory))
@@ -643,7 +657,8 @@ namespace ChordSheetConverter
                 string[] extensions = value;
 
                 // Create a filter string in the format: "FileType (*.ext1;*.ext2)|*.ext1;*.ext2"
-                string filter = $"{fileFormatType} Files ({string.Join(";", Array.ConvertAll(extensions, ext => $"*{ext}"))})|{string.Join(";", Array.ConvertAll(extensions, ext => $"*{ext}"))}";
+                string patterns = string.Join(";", extensions.Select(ext => ext.Length == 0 ? "*" : "*" + ext));
+                string filter = $"{fileFormatType} Files ({patterns})|{patterns}";
 
                 return filter;
             }
@@ -662,8 +677,8 @@ namespace ChordSheetConverter
                 File.WriteAllText(path, txtIn.Text);
             return path;
         }
-            
-        
+
+
 
 
         // Method to open a file dialog and manually filter files with or without an extension, and return the chosen file path
@@ -751,11 +766,15 @@ namespace ChordSheetConverter
 
             lblTemplate.Visibility = Visibility.Collapsed;
             cbTemplates.Visibility = Visibility.Collapsed;
+            cbExportPdf.Visibility = Visibility.Collapsed;
+            txtOut.IsReadOnly = TargetFileFormatType == FileFormatTypes.DOCX;
+            btMoveTargetToSource.IsEnabled = TargetFileFormatType != FileFormatTypes.DOCX;
 
             if (TargetFileFormatType == FileFormatTypes.DOCX)
             {
                 lblTemplate.Visibility = Visibility.Visible;
                 cbTemplates.Visibility = Visibility.Visible;
+                cbExportPdf.Visibility = Visibility.Visible;
             }
 
 
@@ -765,8 +784,8 @@ namespace ChordSheetConverter
                 btTranspose.Content = "Transpose";
                 spTransposeButtons.Visibility= Visibility.Visible;
             }
-            else if 
-                ((bool) cbNashville!.IsChecked!) 
+            else if
+                ((bool) cbNashville!.IsChecked!)
             {
                 GridNashville.Visibility = Visibility.Visible;
                 btTranspose.Content = "Convert";
@@ -784,4 +803,3 @@ namespace ChordSheetConverter
 
     }
 }
-

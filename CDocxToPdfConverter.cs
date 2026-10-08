@@ -17,6 +17,18 @@ public class DocxToPdfConverter
     public bool IsWordInstalled() => Type.GetTypeFromProgID("Word.Application") != null;
     public bool IsLibreOfficeInstalled() => libreOfficePath != null && File.Exists(libreOfficePath);
     public bool IsAvailable => IsWordInstalled() || IsLibreOfficeInstalled();
+    public Task ConvertDocxToPdfAsync(string source, string output)
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try { ConvertDocxToPdf(source, output); completion.SetResult(); }
+            catch (Exception ex) { completion.SetException(ex); }
+        }) { IsBackground = true, Name = "ChordSheet PDF export" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return completion.Task;
+    }
 
     public void ConvertDocxToPdf(string source, string output)
     {

@@ -96,6 +96,12 @@ namespace ChordSheetConverter
         }
 
         public TranspositionParameters() { }
+        public TranspositionParameters Copy() => new(SourceKey, SourceScaleType, SourceMode, TargetKey, TargetScaleType, TargetMode);
+        public void Apply(TranspositionParameters source)
+        {
+            SourceKey = source.SourceKey; SourceScaleType = source.SourceScaleType; SourceMode = source.SourceMode;
+            TargetKey = source.TargetKey; TargetScaleType = source.TargetScaleType; TargetMode = source.TargetMode;
+        }
 
         public TranspositionParameters(string sourceKey, ScaleType sourceScaleType, ScaleMode sourceMode, string targetKey, ScaleType targetScaleType, ScaleMode targetMode = ScaleMode.Ionian)
         {

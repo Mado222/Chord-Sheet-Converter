@@ -1,28 +1,17 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Windows;
 
-namespace ChordSheetConverter
+namespace ChordSheetConverter;
+
+public partial class DocViewerWindow : Window
 {
-    public partial class DocViewerWindow : Window
+    public bool ClosePermanently { get; set; }
+    public DocViewerWindow() => InitializeComponent();
+    private void DocViewerWindow_Closing(object sender,CancelEventArgs e)
     {
-        public DocViewerWindow()
-        {
-            InitializeComponent();
-        }
-
-        private void DocViewerWindow_Closing(object sender, CancelEventArgs e)
-        {
-            // Cancel the close operation
-            e.Cancel = true;
-
-            // Hide the window instead of closing
-            this.Hide();
-        }
-
-        public void DisplayPdf(string pdfPath)
-        {
-            // Load the PDF in the WebBrowser control
-            webBrowserPdf.Navigate(pdfPath);
-        }
+        if(ClosePermanently) return;
+        e.Cancel=true;
+        Hide();
     }
+    public virtual void DisplayPdf(string path) => webBrowserPdf.Navigate(new Uri(path,UriKind.Absolute));
 }

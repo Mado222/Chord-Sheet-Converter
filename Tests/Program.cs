@@ -103,6 +103,68 @@ try
     error = CDocxFormatter.ReplaceInTemplate(suppliedTemplate, output, new CDocxFormatter { Title="Song", Composer="Composer" }, [new(EnLineType.TextLineVerse,"Hello")]);
     Check(error == "", error);
     using (var doc = WordprocessingDocument.Open(output, false)) Check(!new OpenXmlValidator(FileFormatVersions.Office2019).Validate(doc).Any(), "Supplied template export invalid");
+    string sourceFile=Path.Combine(directory,"input.cho");
+    await File.WriteAllTextAsync(sourceFile,"{title: Test: song}\n[C/E]Hello");
+    var fileOptions=new SongFileOptions(CAllConverters.FileFormatTypes.ChordPro,CAllConverters.FileFormatTypes.OpenSong,"",TransposeSteps:2);
+    var fileResult=await SongFileService.ConvertAsync(sourceFile,directory,fileOptions);
+    Check(opensong.Read(await File.ReadAllTextAsync(fileResult.OutputPath)).Chords.First().Symbol=="D/F#", "Batch uses wrong transposition");
+    var secondFile=await SongFileService.ConvertAsync(sourceFile,directory,fileOptions);
+    Check(secondFile.OutputPath!=fileResult.OutputPath && File.Exists(fileResult.OutputPath), "Batch overwrote existing output");
+    Check((await File.ReadAllTextAsync(sourceFile)).Contains("[C/E]"), "Batch modified input");
+    var wordResult=await SongFileService.ConvertAsync(sourceFile,directory,fileOptions with {Target=CAllConverters.FileFormatTypes.DOCX,Template=suppliedTemplate});
+    using(var doc=WordprocessingDocument.Open(wordResult.OutputPath,false)) Check(!new OpenXmlValidator(FileFormatVersions.Office2019).Validate(doc).Any(), "Batch DOCX invalid");
+    using(var cancelled=new CancellationTokenSource())
+    {
+        cancelled.Cancel(); bool stopped=false;
+        try { await SongFileService.ConvertAsync(sourceFile,directory,fileOptions,cancelled.Token); } catch(OperationCanceledException) { stopped=true; }
+        Check(stopped,"Batch ignored cancellation");
+    }
+    Check(SongFileService.SafeFileName("CON")=="_CON", "Reserved Windows filename not handled");
+    Check(SongFileService.SafeFileName("A: B/")=="A_ B_", "Invalid filename characters not handled");
+    string settingsPath=Path.Combine(directory,"settings.json");
+    await File.WriteAllTextAsync(settingsPath,"{broken");
+    var settings=new CustomSettings(settingsPath);
+    settings.LoadSettings();
+    Check(settings.LoadWarning!=null && (await File.ReadAllTextAsync(settingsPath))=="{broken", "Corrupt settings overwritten or not reported");
+    var edited=settings.Copy(); edited.DefaultOutputDirectory=directory;
+    Check(settings.DefaultOutputDirectory!=edited.DefaultOutputDirectory, "Editing settings changed original before save");
+    edited.SaveSettings();
+    var loaded=new CustomSettings(settingsPath); loaded.LoadSettings();
+    Check(loaded.DefaultOutputDirectory==directory, "Settings were not saved atomically");
+    if(args.Contains("--pdf"))
+    {
+        string pdf=Path.ChangeExtension(wordResult.OutputPath,"pdf");
+        var pdfConverter=new DocxToPdfConverter();
+        Check(pdfConverter.IsAvailable,"No Word/LibreOffice available for optional PDF integration test");
+        await pdfConverter.ConvertDocxToPdfAsync(wordResult.OutputPath,pdf);
+        Check(File.ReadAllBytes(pdf).Take(5).SequenceEqual(System.Text.Encoding.ASCII.GetBytes("%PDF-")),"PDF export produced invalid output");
+        Console.WriteLine("PASS: PDF integration export");
+    }
+    Exception? uiFailure=null;
+    var uiThread=new Thread(()=>
+    {
+        try
+        {
+            var window=new MainWindow();
+            var input=(System.Windows.Controls.TextBox)window.FindName("txtIn");
+            input.Text="[C/E]Hi";
+            ((System.Windows.Controls.CheckBox)window.FindName("cbTranspose")).IsChecked=true;
+            ((System.Windows.Controls.ComboBox)window.FindName("cbTransposeSteps")).SelectedItem=2;
+            ((System.Windows.Controls.TabControl)window.FindName("tabControlTranspose")).SelectedIndex=0;
+            ((System.Windows.Controls.Button)window.FindName("btTranspose")).RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Check(input.Text=="[D/F#]Hi", "WPF transposition callback failed: " + input.Text);
+            ((System.Windows.Controls.Button)window.FindName("btTransposeUndo")).RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Check(input.Text=="[C/E]Hi", "WPF undo failed");
+            window.Close();
+            var batch=new winBatchProcessing(); batch.Close();
+            var dialog=new SettingsWindow(settings); dialog.Settings.DefaultOutputDirectory=directory;
+            Check(settings.DefaultOutputDirectory!=dialog.Settings.DefaultOutputDirectory, "WPF settings cancel cannot preserve original");
+            dialog.Close();
+        }
+        catch(Exception ex) { uiFailure=ex; }
+    });
+    uiThread.SetApartmentState(ApartmentState.STA); uiThread.Start(); uiThread.Join();
+    if(uiFailure!=null) throw new Exception("WPF smoke check failed",uiFailure);
     Console.WriteLine($"PASS: {passed} regression assertions");
 }
 finally { Directory.Delete(directory, recursive: true); }

@@ -29,7 +29,7 @@ namespace ChordSheetConverter
                 if (propertiesToDisplay.Contains(property.Name))
                 {
                     // Get the display name from propertyMapDisplayNames if it exists, otherwise use the property name
-                    string displayName = _targetObject.PropertyMapDisplayNames.TryGetValue(property.Name, out string displayValue) ? displayValue : property.Name;
+                    string displayName = _targetObject.PropertyMapDisplayNames.GetValueOrDefault(property.Name, property.Name);
 
                     var label = new Label { Content = displayName };
                     var textBox = new TextBox
@@ -52,7 +52,7 @@ namespace ChordSheetConverter
             foreach (var child in InputStackPanel.Children.OfType<TextBox>())
             {
                 // Get the property by name
-                PropertyInfo propInfo = targetType.GetProperty(child.Name);
+                PropertyInfo? propInfo = targetType.GetProperty(child.Name);
                 if (propInfo != null && propInfo.CanWrite)
                 {
                     // Set the value from the textbox back into the object

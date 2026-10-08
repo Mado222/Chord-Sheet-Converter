@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using Microsoft.Win32;
 using System.Windows.Forms;
 
@@ -7,11 +7,13 @@ namespace ChordSheetConverter
     public partial class SettingsWindow : Window
     {
         public CustomSettings Settings { get; }
+        private readonly CustomSettings originalSettings;
 
         public SettingsWindow(CustomSettings settings)
         {
             InitializeComponent();
-            Settings = settings;
+            originalSettings = settings;
+            Settings = settings.Copy();
             DataContext = Settings;
         }
 
@@ -41,6 +43,8 @@ namespace ChordSheetConverter
 
         private void Save_Click(object sender, RoutedEventArgs e)
         {
+            try { Settings.SaveSettings(); originalSettings.Apply(Settings); }
+            catch (Exception ex) { System.Windows.MessageBox.Show(ex.Message, "Settings", MessageBoxButton.OK, MessageBoxImage.Error); return; }
             DialogResult = true;
             Close();
         }
