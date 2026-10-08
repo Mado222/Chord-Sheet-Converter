@@ -2,7 +2,7 @@ using Microsoft.Win32;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
+
 using static ChordSheetConverter.CScales;
 using FileFormatTypes = ChordSheetConverter.CAllConverters.FileFormatTypes;
 
@@ -17,7 +17,7 @@ namespace ChordSheetConverter
     public partial class MainWindow : System.Windows.Window
     {
 
-        private readonly CustomSettings customSettings = new();
+        private readonly CustomSettings customSettings;
 
         private string SourceFileLoaded = "";
         private string TargetFileSaved = "";
@@ -34,8 +34,10 @@ namespace ChordSheetConverter
 
         private readonly TranspositionParameters transpositionParams;
 
-        public MainWindow()
+        public MainWindow() : this(new CustomSettings()) { }
+        public MainWindow(CustomSettings settings)
         {
+            customSettings = settings;
             InitializeComponent();
 
             // Set DataContext to this MainWindow
@@ -71,8 +73,8 @@ namespace ChordSheetConverter
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
             CreateRadioButtonsFromEnum(gbSource, FileFormatTypes.ChordPro, RadioButton_CheckedChanged_Source, [FileFormatTypes.DOCX]);
-            CreateRadioButtonsFromEnum(gbTarget, FileFormatTypes.DOCX, RadioButton_CheckedChanged_Target, [FileFormatTypes.DOCX]);
-            SetTargetRB(FileFormatTypes.ChordPro);
+            CreateRadioButtonsFromEnum(gbTarget, FileFormatTypes.DOCX, RadioButton_CheckedChanged_Target, []);
+
 
             cbNashvilleKey.Items.Clear();
             cbNashvilleKey.ItemsSource = chromaticScale;  // Equivalent to cbKey.Items.AddRange
@@ -100,57 +102,6 @@ namespace ChordSheetConverter
 
 
         #region RadioButtons_FileFormatTypes
-        private static FileFormatTypes? GetSelectedFileFormatType(GroupBox groupBox)
-        {
-            // Use a recursive helper function to find RadioButtons
-            foreach (var element in FindVisualChildren<RadioButton>(groupBox))
-            {
-                if (element.IsChecked == true)
-                {
-                    return (FileFormatTypes)element.Tag;
-                }
-            }
-            return null;
-        }
-
-        private static void SetSelectedFileFormatType(GroupBox groupBox, FileFormatTypes fileFormatType)
-        {
-            // Use a recursive helper function to find RadioButtons
-            foreach (var element in FindVisualChildren<RadioButton>(groupBox))
-            {
-                if ((FileFormatTypes)element.Tag == fileFormatType)
-                {
-                    element.IsChecked = true;
-                    break;
-                }
-            }
-        }
-
-        // Helper method to recursively find children of a specific type (e.g., RadioButton)
-        private static IEnumerable<T> FindVisualChildren<T>(DependencyObject depObj) where T : DependencyObject
-        {
-            if (depObj != null)
-            {
-                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(depObj); i++)
-                {
-                    DependencyObject child = VisualTreeHelper.GetChild(depObj, i);
-                    if (child != null && child is T t)
-                    {
-                        yield return t;
-                    }
-
-                    if (child is not null)
-                    {
-                        foreach (T childOfChild in FindVisualChildren<T>(child))
-                        {
-                            yield return childOfChild;
-                        }
-                    }
-                }
-            }
-        }
-
-
         public static void CreateRadioButtonsFromEnum<T>(GroupBox groupBox, T selectedValue, RoutedEventHandler onCheckedChanged, T[] excludedValues) where T : Enum
         {
             // Create a StackPanel to hold the RadioButtons (WPF equivalent of Windows Forms control container)
@@ -239,31 +190,15 @@ namespace ChordSheetConverter
 
 
         // Event handler that triggers when any radio button's checked state changes
-        private void RadioButton_CheckedChanged_Source(object sender, EventArgs e)
+        private void RadioButton_CheckedChanged_Source(object sender, RoutedEventArgs e)
         {
-            FileFormatTypes? ffts = GetSelectedFileFormatType(gbSource);
-            if (ffts is not null)
-            {
-                SetTargetRB((FileFormatTypes)ffts);
-                txtOut.Clear();
-            }
+            txtOut.Clear();
+            updateGUI();
         }
-
-        private void SetTargetRB(FileFormatTypes source)
+        private void RadioButton_CheckedChanged_Target(object sender, RoutedEventArgs e)
         {
-            CreateRadioButtonsFromEnum(gbTarget, FileFormatTypes.DOCX, RadioButton_CheckedChanged_Target, []);
-        }
-
-        private void RadioButton_CheckedChanged_Target(object sender, EventArgs e)
-        {
-            FileFormatTypes? ffts = GetSelectedFileFormatType(gbTarget);
-            //TargetFileFormatType = sender.GetType()
-            if (SourceFileFormatType == FileFormatTypes.ChordPro && TargetFileFormatType == FileFormatTypes.ChordPro ||
-                SourceFileFormatType == FileFormatTypes.OpenSong && TargetFileFormatType == FileFormatTypes.OpenSong)
-            {
-                return;
-            }
             docViewerWindow?.Hide();
+            txtOut.Clear();
             updateGUI();
         }
         #endregion
@@ -396,7 +331,7 @@ namespace ChordSheetConverter
         private void btMoveTargetToSource_Click(object sender, RoutedEventArgs e)
         {
             //SourceFileFormatType = TargetFileFormatType;
-            SetSelectedFileFormatType(gbSource, TargetFileFormatType);
+            SetSelectedRadioButton(gbSource, TargetFileFormatType);
             txtIn.Text = txtOut.Text;
             txtOut.Text = "";
         }
@@ -452,7 +387,12 @@ namespace ChordSheetConverter
 
         private void btSaveSource_Click(object sender, RoutedEventArgs e)
         {
-            SourceFileLoaded = SaveFileFromTextBox(SourceFileFormatType, txtIn, SourceFileLoaded);
+            try
+            {
+                string path = SaveFileFromTextBox(SourceFileFormatType, txtIn, SourceFileLoaded);
+                if (path.Length > 0) SourceFileLoaded = path;
+            }
+            catch (Exception ex) { ShowError("Save source", ex); }
         }
 
         private void btLoadTarget_Click(object sender, RoutedEventArgs e)
@@ -478,7 +418,12 @@ namespace ChordSheetConverter
                 string[] extensions = value;
                 TargetFileSaved = Path.ChangeExtension(SourceFileLoaded, extensions[0]);
             }
-            TargetFileSaved = SaveFileFromTextBox(TargetFileFormatType, txtOut, TargetFileSaved);
+            try
+            {
+                string path = SaveFileFromTextBox(TargetFileFormatType, txtOut, TargetFileSaved);
+                if (path.Length > 0) TargetFileSaved = path;
+            }
+            catch (Exception ex) { ShowError("Save target", ex); }
         }
         #endregion
 
@@ -493,10 +438,7 @@ namespace ChordSheetConverter
             {
                 docxFilePath = customSettings.DefaultOutputDirectory;
             }
-            foreach (char c in Path.GetInvalidFileNameChars()) fileName = fileName.Replace(c, '_');
-            fileName = fileName.Trim().TrimEnd('.');
-            if (fileName.Length == 0) fileName = Path.GetFileNameWithoutExtension(SourceFileLoaded);
-            if (fileName.Length == 0) fileName = "Untitled";
+            fileName = SongFileService.SafeFileName(fileName, SongFileService.SafeFileName(Path.GetFileNameWithoutExtension(SourceFileLoaded)));
             docxFilePath = Path.Combine(docxFilePath, fileName + ".docx");
 
             if (File.Exists(docxFilePath) || String.IsNullOrEmpty(fileName))
@@ -535,7 +477,6 @@ namespace ChordSheetConverter
             }
         }
 
-        private static void DoEvents() => System.Windows.Application.Current.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.Background, new Action(static delegate { }));
         #endregion
 
         #region Loading_Saving
@@ -674,7 +615,7 @@ namespace ChordSheetConverter
 
             // Write the content of the TextBox to the selected file
             if (path != "")
-                File.WriteAllText(path, txtIn.Text);
+                SongFileService.SaveText(path, txtIn.Text);
             return path;
         }
 
@@ -682,78 +623,7 @@ namespace ChordSheetConverter
 
 
         // Method to open a file dialog and manually filter files with or without an extension, and return the chosen file path
-        public static string LoadOpenSongFileToTextBox(TextBox txtIn)
-        {
-            // Create the OpenFileDialog
-            OpenFileDialog openFileDialog = new()
-            {
-                Filter = "Files without extension|*|All files (*)|*.*", //"OpenSong and XML Files (*.xml;*)|*.xml;*", // Allow .xml and all files
-                Multiselect = true  // For single file selection
-            };
-
-            // Open the dialog and check if the user selected a file
-            if (openFileDialog.ShowDialog() == true)
-            {
-                string selectedFilePath = openFileDialog.FileName;
-
-                // Filter: Include files with no extension or with ".xml" extension
-                string fileExtension = Path.GetExtension(selectedFilePath);
-                if (string.IsNullOrEmpty(fileExtension) || fileExtension.Equals(".xml", StringComparison.OrdinalIgnoreCase))
-                {
-                    // Load the selected file content into the TextBox
-                    string fileContent = File.ReadAllText(selectedFilePath);
-                    txtIn.Text = fileContent;
-
-                    // Return the file path of the selected file
-                    return selectedFilePath;
-                }
-                else
-                {
-                    // Handle the case where the file has an invalid extension
-                    MessageBox.Show("Please select a valid OpenSong or XML file (either no extension or .xml).", "Invalid File", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
-                }
-            }
-
-            // Return null if no valid file was selected
-            return "";
-        }
-
         #endregion
-
-
-        //private void ShowHideTranspose(Visibility v)
-        //{
-        //    tabItemTransposeSimple.Visibility = v;
-        //    btTranspose.Visibility = v;
-        //    btTransposeUndo.Visibility = v;
-
-        //    // Temporary variable for the inverted visibility
-        //    Visibility invertedVisibility = v == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-
-        //    // Apply inverted visibility
-        //    btConvert.Visibility = invertedVisibility;
-        //    btMoveTargetToSource.Visibility = invertedVisibility;
-        //    gbTarget.Visibility = invertedVisibility;
-        //}
-        //private void ShowHideNashville(Visibility v)
-        //{
-        //    GridNashville.Visibility = v;
-        //    btTranspose.Visibility = v;
-        //    btTransposeUndo.Visibility = v;
-
-        //    Visibility invertedVisibility = v == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-
-        //    btConvert.Visibility = invertedVisibility;
-        //    btMoveTargetToSource.Visibility = invertedVisibility;
-        //    gbTarget.Visibility = invertedVisibility;
-        //}
-
-        //private void ShowHideTemplate(Visibility v)
-        //{
-        //    lblTemplate.Visibility = v;
-        //    cbTemplates.Visibility = v;
-        //}
-
 
 
         private void updateGUI()

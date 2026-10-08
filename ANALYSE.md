@@ -1,3 +1,5 @@
+> Dieser Bericht beschreibt den Ausgangszustand vor der Umsetzung. Die implementierten Änderungen und getesteten Schritte sind in [IMPLEMENTIERUNG.md](IMPLEMENTIERUNG.md) dokumentiert.
+
 # Analyse des Chord Sheet Converters
 
 Stand: 8. Oktober 2026. Untersucht wurden Konverter, Transposition, DOCX-Vorlage, Export, Einstellungen und WPF-Aufrufwege. Der Anwendungscode wurde nicht geändert.

@@ -33,6 +33,7 @@ public partial class winBatchProcessing : Window, INotifyPropertyChanged
         btBatchConvert.Content="Cancel";
         pbBatchConvert.Maximum=FileItems.Count; pbBatchConvert.Value=0; pbBatchConvert.Visibility=Visibility.Visible;
         var snapshot=FileItems.ToArray();
+        foreach(var item in snapshot) item.processStatus="Not processed";
         string? selected=rbSelected.IsChecked==true ? SavingPath : null;
         var options=Options with { Transposition=Options.Transposition?.Copy() };
         try

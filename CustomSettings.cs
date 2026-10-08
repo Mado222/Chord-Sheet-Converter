@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.IO;
-using Newtonsoft.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ChordSheetConverter;
 
@@ -23,7 +24,7 @@ public class CustomSettings : INotifyPropertyChanged
         {
             try
             {
-                var loaded=JsonConvert.DeserializeObject<SettingsData>(File.ReadAllText(settingsFile));
+                var loaded=JsonSerializer.Deserialize<SettingsData>(File.ReadAllText(settingsFile), new JsonSerializerOptions { PropertyNameCaseInsensitive=true });
                 if(loaded!=null)
                 {
                     if(IsValidDirectory(loaded.DefaultTemplateDirectory)) DefaultTemplateDirectory=loaded.DefaultTemplateDirectory!;
@@ -55,7 +56,7 @@ public class CustomSettings : INotifyPropertyChanged
         string temporary=settingsFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temporary,JsonConvert.SerializeObject(new SettingsData(DefaultTemplateDirectory,DefaultOutputDirectory),Formatting.Indented));
+            File.WriteAllText(temporary,JsonSerializer.Serialize(new SettingsData(DefaultTemplateDirectory,DefaultOutputDirectory), new JsonSerializerOptions { WriteIndented=true }));
             File.Move(temporary,settingsFile,overwrite:true);
         }
         finally { if(File.Exists(temporary)) File.Delete(temporary); }

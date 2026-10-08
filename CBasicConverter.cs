@@ -1,6 +1,5 @@
 using System.IO;
 using System.Text.RegularExpressions;
-using System.Windows.Media;
 using ChordSheetConverter.Domain;
 using static ChordSheetConverter.CScales;
 
@@ -85,9 +84,6 @@ public class CBasicConverter : IChordSheetAnalyzer
     public static string[] StringToLines(string text) => SongText.Lines(text);
     public static string LinesToString(string[] lines) => string.Join(Environment.NewLine,lines);
     public static string GetLines(List<CChordSheetLine> lines) => string.Join(Environment.NewLine,lines.Select(l=>l.Line));
-    public static string ConvertColorToHex(Color color) => $"{color.R:X2}{color.G:X2}{color.B:X2}";
-    public static bool IsFileInUse(string path)
-    { try { using var stream=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.None); return false; } catch(IOException) { return true; } }
     public static (List<string> chords,List<int> positions) ExtractChordsWithPositions(string text)
     {
         var chords=SongText.PositionedChords(text);

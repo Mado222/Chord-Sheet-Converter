@@ -85,7 +85,10 @@ public static class MusicTheory
     public static SongDocument ToNashville(SongDocument source, string key, ScaleType type)
     {
         Pitch(key); // Validate before returning any transformed content.
-        return Transform(source, c=>Nashville(c, key, type));
+        var song=Transform(source, c=>Nashville(c, key, type));
+        string tonic=key.EndsWith('m') ? key[..^1] : key;
+        song.Metadata.Key=tonic+(type==ScaleType.Major ? "" : "m");
+        return song;
     }
     private static SongDocument Transform(SongDocument source, Func<string,string> transform)
     {

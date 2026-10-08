@@ -28,6 +28,11 @@ public class CAllConverters
     public string Write(FileFormatTypes format,SongDocument song)
     {
         LastSong=song;
+        foreach(var line in song.Nodes.OfType<LyricLine>().Where(l=>SongText.Layout(l).lyrics!=l.Lyrics))
+        {
+            var warning=new SongWarning(line.SourceLine,"Overlapping chord labels require additional spacing in two-line output.");
+            if(format!=FileFormatTypes.ChordPro && !song.Warnings.Contains(warning)) song.Warnings.Add(warning);
+        }
         SongFormat? target=format switch { FileFormatTypes.ChordPro=>SongFormat.ChordPro,FileFormatTypes.OpenSong=>SongFormat.OpenSong,FileFormatTypes.UltimateGuitar=>SongFormat.PlainText,_=>null };
         foreach(var raw in song.Nodes.OfType<RawDirective>().Where(r=>r.Format!=target))
         {

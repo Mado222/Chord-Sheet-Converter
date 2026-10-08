@@ -13,6 +13,12 @@ public sealed record SongFileResult(string OutputPath,IReadOnlyList<SongWarning>
 // No UI or mutable converter state is shared between files.
 public static class SongFileService
 {
+    public static void SaveText(string path,string text)
+    {
+        string temporary=Path.GetFullPath(path)+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try { File.WriteAllText(temporary,text); File.Move(temporary,path,overwrite:true); }
+        finally { if(File.Exists(temporary)) File.Delete(temporary); }
+    }
     public static string SafeFileName(string title,string fallback="Untitled")
     {
         foreach(char c in Path.GetInvalidFileNameChars()) title=title.Replace(c,'_');

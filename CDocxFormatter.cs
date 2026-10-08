@@ -49,7 +49,7 @@ public class CDocxFormatter : CBasicConverter
             {
                 var part = doc.MainDocumentPart ?? throw new InvalidDataException("The template has no main document.");
                 var body = part.Document.Body ?? throw new InvalidDataException("The template has no body.");
-                var placeholders = body.Descendants<Paragraph>().Where(p => p.InnerText.Contains("{songBody}")).ToArray();
+                var placeholders = body.Descendants<Paragraph>().Where(p => string.Concat(ParagraphTexts(p).Select(t => t.Text)).Contains("{songBody}")).ToArray();
                 if (placeholders.Length != 1)
                     throw new InvalidDataException("The template must contain exactly one {songBody} paragraph.");
                 var placeholder = placeholders[0];
@@ -74,8 +74,9 @@ public class CDocxFormatter : CBasicConverter
     public static List<Paragraph> BuildTextBlock(List<CChordSheetLine> lines)
     {
         var paragraphs = new List<Paragraph>();
-        foreach (var line in lines)
+        for (int index = 0; index < lines.Count; index++)
         {
+            var line = lines[index];
             if (line.LineType is EnLineType.xmlElement or EnLineType.xmlTagOpenTag or EnLineType.xmlTagClosingTag) continue;
             if (line.LineType is EnLineType.PageBreak or EnLineType.ColumnBreak)
             {
@@ -83,7 +84,11 @@ public class CDocxFormatter : CBasicConverter
                 continue;
             }
             string style = LineTypeToStyleMap.GetValueOrDefault(line.LineType, "Standard");
-            paragraphs.Add(new Paragraph(new ParagraphProperties(new ParagraphStyleId { Val = style }),
+            var properties = new ParagraphProperties(new ParagraphStyleId { Val = style });
+            if (line.LineType is EnLineType.ChordLineVerse or EnLineType.ChordLineChorus or EnLineType.ChordLineBridge &&
+                index + 1 < lines.Count && lines[index + 1].LineType is EnLineType.TextLine or EnLineType.TextLineVerse or EnLineType.TextLineChorus or EnLineType.TextLineBridge)
+                properties.KeepNext = new KeepNext();
+            paragraphs.Add(new Paragraph(properties,
                 new Run(new Text(line.Line) { Space = SpaceProcessingModeValues.Preserve })));
         }
         return paragraphs;
@@ -149,4 +154,3 @@ public class CDocxFormatter : CBasicConverter
         run.RunProperties.RunStyle = new RunStyle { Val = style.StyleId!.Value };
     }
 }
-

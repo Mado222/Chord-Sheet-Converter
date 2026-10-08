@@ -52,6 +52,8 @@ try
     Check(MusicTheory.Nashville("C/E","C",CScales.ScaleType.Major)=="1/3", "Nashville bass conversion failed");
     Check(MusicTheory.Nashville("Bb","C",CScales.ScaleType.Major)=="b7", "Chromatic Nashville conversion failed");
     Check(MusicTheory.Transpose("1/3",2)=="1/3", "Relative Nashville degree changed");
+    Check(MusicTheory.ToNashville(song,"D",CScales.ScaleType.Major).Metadata.Key=="D", "Nashville reference key missing");
+    Check(MusicTheory.ToNashville(song,"Am",CScales.ScaleType.NaturalMinor).Metadata.Key=="Am", "Nashville minor reference key duplicated");
     Check(MusicTheory.GuessKey(new[]{"Am","Dm","E7","Am"})=="Am", "Minor key suggestion failed");
     Check(MusicTheory.GuessKey(new[]{"F","Bb","C","F"})=="F", "Flat key suggestion failed");
     var unsupported = MusicTheory.Transpose(chordpro.Read("[C]Hi [Something]there"),2);
@@ -60,7 +62,7 @@ try
     Check(new CChordPro().Transpose("[C]Hello [G]world",steps:2)=="[D]Hello [A]world", "ChordPro facade transposition failed");
     Check(new CChordPro().Transpose("[C/E]Hello",new TranspositionParameters {SourceKey="C",TargetKey="D"}).Contains("[D/F#]"), "Advanced transpose failed");
     Check(((IChordSheetAnalyzer)new CChordPro()).ExtractChords("[C]Hi[G]").chords.Count==2, "Interface dispatch lost chords");
-    Check(((IChordSheetAnalyzer)new CChordPro()).ConverToNashville("[C/E]Hi", "C")=="[1/3]Hi", "Interface Nashville conversion empty");
+    Check(((IChordSheetAnalyzer)new CChordPro()).ConverToNashville("[C/E]Hi", "C").Contains("[1/3]Hi"), "Interface Nashville conversion empty");
     Check(new CUltimateGuitar().Transpose("C G\nHello",steps:2).Contains("D A"), "Plain text transpose empty");
     var all=new CAllConverters();
     var converted=all.Convert(CAllConverters.FileFormatTypes.ChordPro,CAllConverters.FileFormatTypes.DOCX,"[C]Hello\nOnly lyrics");
@@ -73,6 +75,9 @@ try
     var info=new CChordPro {Title="New"};
     Check(info.UpdateTags("{title: Old}\n[C]Hi").StartsWith("{title: New}"), "Metadata editor failed to update tags");
     Check(CScales.Transpose("Am",new TranspositionParameters {SourceKey="A",TargetKey="A",SourceScaleType=CScales.ScaleType.NaturalMinor,TargetScaleType=CScales.ScaleType.NaturalMinor})=="Am", "Same-key transpose changed quality");
+    var collision=all.Convert(CAllConverters.FileFormatTypes.ChordPro,CAllConverters.FileFormatTypes.OpenSong,"[Cmaj7][G]abc");
+    Check(all.Warnings.Any(w=>w.Message.Contains("Overlapping")), "Layout collision not reported");
+    Check(collision.newSong.Contains("Cmaj7 G"), "Overlapping chord labels were glued together");
     string template = Path.Combine(directory, "template.docx"), output = Path.Combine(directory, "output.docx");
     using (var doc = WordprocessingDocument.Create(template, WordprocessingDocumentType.Document))
     {
@@ -98,6 +103,13 @@ try
     byte[] original = File.ReadAllBytes(output);
     Check(CDocxFormatter.ReplaceInTemplate(output, output, new CDocxFormatter(), []) != "", "Template can overwrite itself");
     Check(File.ReadAllBytes(output).SequenceEqual(original), "Failed export damaged existing file");
+    string invalidTemplate=Path.Combine(directory,"missing-body.docx");
+    using(var doc=WordprocessingDocument.Create(invalidTemplate,WordprocessingDocumentType.Document))
+    {
+        var part=doc.AddMainDocumentPart(); part.Document=new Document(new Body(new Paragraph(new Run(new Text("No body placeholder")))));
+    }
+    Check(CDocxFormatter.ReplaceInTemplate(invalidTemplate,output,new CDocxFormatter(),[])!="", "Missing body placeholder silently accepted");
+    Check(File.ReadAllBytes(output).SequenceEqual(original), "Invalid template replaced a good export");
     string suppliedTemplate = Path.Combine(AppContext.BaseDirectory, "Template1.docx");
     if (!File.Exists(suppliedTemplate)) suppliedTemplate = Path.GetFullPath("Template1.docx");
     error = CDocxFormatter.ReplaceInTemplate(suppliedTemplate, output, new CDocxFormatter { Title="Song", Composer="Composer" }, [new(EnLineType.TextLineVerse,"Hello")]);
@@ -112,7 +124,11 @@ try
     Check(secondFile.OutputPath!=fileResult.OutputPath && File.Exists(fileResult.OutputPath), "Batch overwrote existing output");
     Check((await File.ReadAllTextAsync(sourceFile)).Contains("[C/E]"), "Batch modified input");
     var wordResult=await SongFileService.ConvertAsync(sourceFile,directory,fileOptions with {Target=CAllConverters.FileFormatTypes.DOCX,Template=suppliedTemplate});
-    using(var doc=WordprocessingDocument.Open(wordResult.OutputPath,false)) Check(!new OpenXmlValidator(FileFormatVersions.Office2019).Validate(doc).Any(), "Batch DOCX invalid");
+    using(var doc=WordprocessingDocument.Open(wordResult.OutputPath,false))
+    {
+        Check(!new OpenXmlValidator(FileFormatVersions.Office2019).Validate(doc).Any(), "Batch DOCX invalid");
+        Check(doc.MainDocumentPart!.Document.Body!.Descendants<Paragraph>().Any(p=>p.InnerText=="D/F#" && p.ParagraphProperties?.KeepNext!=null),"Chord row may split from its lyrics at page boundary");
+    }
     using(var cancelled=new CancellationTokenSource())
     {
         cancelled.Cancel(); bool stopped=false;
@@ -138,14 +154,20 @@ try
         Check(pdfConverter.IsAvailable,"No Word/LibreOffice available for optional PDF integration test");
         await pdfConverter.ConvertDocxToPdfAsync(wordResult.OutputPath,pdf);
         Check(File.ReadAllBytes(pdf).Take(5).SequenceEqual(System.Text.Encoding.ASCII.GetBytes("%PDF-")),"PDF export produced invalid output");
-        Console.WriteLine("PASS: PDF integration export");
+        Console.WriteLine("PASS: PDF integration export via " + (pdfConverter.IsWordInstalled() ? "Microsoft Word" : "LibreOffice"));
     }
     Exception? uiFailure=null;
     var uiThread=new Thread(()=>
     {
         try
         {
-            var window=new MainWindow();
+            string uiTemplates=Path.Combine(directory,"templates");
+            Directory.CreateDirectory(uiTemplates);
+            File.Copy(suppliedTemplate,Path.Combine(uiTemplates,"Template1.docx"));
+            var uiSettings=new CustomSettings(Path.Combine(directory,"ui-settings.json")) {DefaultTemplateDirectory=uiTemplates,DefaultOutputDirectory=directory};
+            uiSettings.SaveSettings();
+            var window=new MainWindow(uiSettings);
+            window.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.FrameworkElement.LoadedEvent));
             var input=(System.Windows.Controls.TextBox)window.FindName("txtIn");
             input.Text="[C/E]Hi";
             ((System.Windows.Controls.CheckBox)window.FindName("cbTranspose")).IsChecked=true;
@@ -155,6 +177,14 @@ try
             Check(input.Text=="[D/F#]Hi", "WPF transposition callback failed: " + input.Text);
             ((System.Windows.Controls.Button)window.FindName("btTransposeUndo")).RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Check(input.Text=="[C/E]Hi", "WPF undo failed");
+            ((System.Windows.Controls.CheckBox)window.FindName("cbTranspose")).IsChecked=false;
+            MainWindow.SetSelectedRadioButton((System.Windows.Controls.GroupBox)window.FindName("gbTarget"),CAllConverters.FileFormatTypes.ChordPro);
+            Check(!((System.Windows.Controls.TextBox)window.FindName("txtOut")).IsReadOnly,"Changing DOCX target to same-format text left preview readonly");
+            input.Text="[C/E]Hi";
+            ((System.Windows.Controls.CheckBox)window.FindName("cbNashville")).IsChecked=true;
+            ((System.Windows.Controls.ComboBox)window.FindName("cbNashvilleKey")).SelectedItem="C";
+            ((System.Windows.Controls.Button)window.FindName("btTranspose")).RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Check(input.Text.Contains("[1/3]Hi"),"WPF Nashville callback failed");
             window.Close();
             var batch=new winBatchProcessing(); batch.Close();
             var dialog=new SettingsWindow(settings); dialog.Settings.DefaultOutputDirectory=directory;

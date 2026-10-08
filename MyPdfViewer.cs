@@ -4,19 +4,40 @@ namespace ChordSheetConverter;
 
 public class MyPdfViewer : DocViewerWindow
 {
-    private string? temporaryPdf;
+    private readonly List<string> temporaryPdfs=[];
+    private string? currentPdf;
+    public MyPdfViewer() { webBrowserPdf.LoadCompleted += (_,_)=>Cleanup(currentPdf); }
     public override void DisplayPdf(string path)
     {
-        if(temporaryPdf!=null) TryDelete(temporaryPdf);
-        temporaryPdf=Path.Combine(Path.GetTempPath(),"ChordSheetPreview-" + Guid.NewGuid().ToString("N") + ".pdf");
-        File.Copy(path,temporaryPdf);
-        base.DisplayPdf(temporaryPdf);
+        currentPdf=Path.Combine(Path.GetTempPath(),"ChordSheetPreview-" + Guid.NewGuid().ToString("N") + ".pdf");
+        File.Copy(path,currentPdf);
+        temporaryPdfs.Add(currentPdf);
+        base.DisplayPdf(currentPdf);
+    }
+    private void Cleanup(string? keep)
+    {
+        foreach(string path in temporaryPdfs.Where(p=>p!=keep).ToArray())
+            if(TryDelete(path)) temporaryPdfs.Remove(path);
     }
     protected override void OnClosed(EventArgs e)
     {
         webBrowserPdf.Dispose();
-        if(temporaryPdf!=null) TryDelete(temporaryPdf);
+        Cleanup(null);
+        _=RetryCleanupAsync(temporaryPdfs.ToArray());
         base.OnClosed(e);
     }
-    private static void TryDelete(string path) { try { File.Delete(path); } catch(IOException) { } catch(UnauthorizedAccessException) { } }
+    private static bool TryDelete(string path)
+    {
+        try { File.Delete(path); return true; }
+        catch(IOException) { return false; }
+        catch(UnauthorizedAccessException) { return false; }
+    }
+    private static async Task RetryCleanupAsync(string[] paths)
+    {
+        for(int attempt=0;attempt<5 && paths.Length>0;attempt++)
+        {
+            await Task.Delay(200);
+            paths=paths.Where(p=>!TryDelete(p)).ToArray();
+        }
+    }
 }
