@@ -106,6 +106,8 @@ Input -> ISongReader -> SongDocument -> musical transformation -> ISongWriter / 
 
 New formats can implement ISongReader and ISongWriter independently. Musical transformations clone the model and leave their input unchanged. Unknown native directives are retained in their own format and represented as comments with warnings when needed in another format. OpenSong-specific XML fields survive OpenSong round trips. A ChordPro input containing multiple songs is rejected explicitly.
 
+When exporting OpenSong to another format, warnings name populated native XML fields that cannot be transferred. Empty fields do not produce this warning; fields with attributes or nested elements still count as meaningful. This warning does not stop conversion.
+
 [Implementation notes and commit checkpoints (German)](IMPLEMENTIERUNG.md)
 
 ## License

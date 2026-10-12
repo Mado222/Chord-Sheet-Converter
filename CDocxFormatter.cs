@@ -48,7 +48,8 @@ public class CDocxFormatter : CBasicConverter
             using (var doc = WordprocessingDocument.Open(temporary, true))
             {
                 var part = doc.MainDocumentPart ?? throw new InvalidDataException("The template has no main document.");
-                var body = part.Document.Body ?? throw new InvalidDataException("The template has no body.");
+                var document = part.Document ?? throw new InvalidDataException("The template has no document content.");
+                var body = document.Body ?? throw new InvalidDataException("The template has no body.");
                 var placeholders = body.Descendants<Paragraph>().Where(p => string.Concat(ParagraphTexts(p).Select(t => t.Text)).Contains("{songBody}")).ToArray();
                 if (placeholders.Length != 1)
                     throw new InvalidDataException("The template must contain exactly one {songBody} paragraph.");
@@ -60,7 +61,7 @@ public class CDocxFormatter : CBasicConverter
                 foreach (var footer in part.FooterParts) if (footer.Footer != null) ReplacePropertiesInDocument(metadata, doc, footer.Footer);
                 var error = new OpenXmlValidator(FileFormatVersions.Office2019).Validate(doc).FirstOrDefault();
                 if (error != null) throw new InvalidDataException($"Invalid DOCX: {error.Description} ({error.Path?.XPath})");
-                part.Document.Save();
+                document.Save();
             }
             File.Move(temporary, outputPath, overwrite: true);
             temporary = null;

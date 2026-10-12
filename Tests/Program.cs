@@ -65,6 +65,21 @@ try
     Check(((IChordSheetAnalyzer)new CChordPro()).ConverToNashville("[C/E]Hi", "C").Contains("[1/3]Hi"), "Interface Nashville conversion empty");
     Check(new CUltimateGuitar().Transpose("C G\nHello",steps:2).Contains("D A"), "Plain text transpose empty");
     var all=new CAllConverters();
+    const string nativeFields="<song><title>Test</title><lyrics>.C\n Hello</lyrics><presentation>V1 C</presentation><hymn_number/><theme> </theme></song>";
+    foreach(var target in new[]{CAllConverters.FileFormatTypes.DOCX,CAllConverters.FileFormatTypes.ChordPro,CAllConverters.FileFormatTypes.UltimateGuitar})
+    {
+        var export=all.Convert(CAllConverters.FileFormatTypes.OpenSong,target,nativeFields);
+        Check(export.newSong.Contains("Hello") && export.newSong.Contains("C"), "Native XML warning blocked song conversion");
+        Check(all.Warnings.Count==1 && all.Warnings[0].Message.Contains("presentation") &&
+            !all.Warnings[0].Message.Contains("hymn_number") && !all.Warnings[0].Message.Contains("theme"), "Native XML warning is not specific to populated fields");
+    }
+    all.Convert(CAllConverters.FileFormatTypes.OpenSong,CAllConverters.FileFormatTypes.DOCX,"<song><lyrics> Hello</lyrics><presentation/><hymn_number> </hymn_number></song>");
+    Check(all.Warnings.Count==0,"Empty native XML fields cause an unnecessary warning");
+    var nativeRoundtrip=all.Convert(CAllConverters.FileFormatTypes.OpenSong,CAllConverters.FileFormatTypes.OpenSong,nativeFields);
+    Check(all.Warnings.Count==0 && nativeRoundtrip.newSong.Contains("<presentation>V1 C</presentation>") &&
+        nativeRoundtrip.newSong.Contains("<hymn_number"),"Native XML roundtrip warned or lost fields");
+    all.Convert(CAllConverters.FileFormatTypes.OpenSong,CAllConverters.FileFormatTypes.DOCX,"<song><lyrics> Hello</lyrics><custom enabled=\"false\"/><nested><item/></nested></song>");
+    Check(all.Warnings.Single().Message.Contains("custom, nested"),"Native XML attributes or child elements are silently omitted");
     var converted=all.Convert(CAllConverters.FileFormatTypes.ChordPro,CAllConverters.FileFormatTypes.DOCX,"[C]Hello\nOnly lyrics");
     Check(converted.newSong.Contains("Hello") && converted.newSong.Contains("Only lyrics"), "Unsectioned DOCX text lost");
     Check(new COpenSong().Transpose("<song><key>C</key><lyrics>.C\n Hello</lyrics></song>",steps:2).Contains("<key>D</key>"), "Key metadata not updated");
@@ -93,7 +108,7 @@ try
     using (var doc = WordprocessingDocument.Open(output, false))
     {
         Check(!new OpenXmlValidator(FileFormatVersions.Office2019).Validate(doc).Any(), "Invalid XML after replacement");
-        var body = doc.MainDocumentPart!.Document.Body!;
+        var body = doc.MainDocumentPart!.Document!.Body!;
         Check(body.Elements<Paragraph>().First().InnerText == "Titel: A & B / Someone / A & B", "Lost surrounding or repeated placeholder text");
         Check(body.Descendants<TableCell>().First().InnerText == "2026 HelloKeep unknown", "Body moved out of table");
         Check(body.LastChild is SectionProperties, "Section properties are not last");
@@ -127,7 +142,7 @@ try
     using(var doc=WordprocessingDocument.Open(wordResult.OutputPath,false))
     {
         Check(!new OpenXmlValidator(FileFormatVersions.Office2019).Validate(doc).Any(), "Batch DOCX invalid");
-        Check(doc.MainDocumentPart!.Document.Body!.Descendants<Paragraph>().Any(p=>p.InnerText=="D/F#" && p.ParagraphProperties?.KeepNext!=null),"Chord row may split from its lyrics at page boundary");
+        Check(doc.MainDocumentPart!.Document!.Body!.Descendants<Paragraph>().Any(p=>p.InnerText=="D/F#" && p.ParagraphProperties?.KeepNext!=null),"Chord row may split from its lyrics at page boundary");
     }
     using(var cancelled=new CancellationTokenSource())
     {

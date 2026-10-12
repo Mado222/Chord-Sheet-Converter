@@ -1,4 +1,5 @@
 using ChordSheetConverter.Domain;
+using System.Xml.Linq;
 
 namespace ChordSheetConverter;
 
@@ -41,8 +42,15 @@ public class CAllConverters
         }
         if(target!=SongFormat.OpenSong && song.OpenSongExtensions.Count>0)
         {
-            var warning=new SongWarning(0,"Native OpenSong XML fields have no equivalent in this output format.");
-            if(!song.Warnings.Contains(warning)) song.Warnings.Add(warning);
+            var fields=song.OpenSongExtensions.Select(xml=>XElement.Parse(xml))
+                .Where(e=>e.HasAttributes || e.HasElements || !string.IsNullOrWhiteSpace(e.Value))
+                .Select(e=>e.Name.LocalName).Distinct().ToArray();
+            if(fields.Length>0)
+            {
+                string targetName=format==FileFormatTypes.UltimateGuitar ? "Text" : format.ToString();
+                var warning=new SongWarning(0,$"OpenSong-Zusatzfelder werden nicht nach {targetName} übernommen: {string.Join(", ",fields)}. Die Konvertierung wird fortgesetzt.");
+                if(!song.Warnings.Contains(warning)) song.Warnings.Add(warning);
+            }
         }
         return GetConverter(format).Write(song);
     }
