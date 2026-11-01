@@ -330,10 +330,13 @@ namespace ChordSheetConverter
 
         private void btMoveTargetToSource_Click(object sender, RoutedEventArgs e)
         {
-            //SourceFileFormatType = TargetFileFormatType;
-            SetSelectedRadioButton(gbSource, TargetFileFormatType);
-            txtIn.Text = txtOut.Text;
-            txtOut.Text = "";
+            string targetText = txtOut.Text;
+            if (targetText.Length == 0) return;
+
+            // Selecting the source format clears the target through its Checked handler.
+            SourceFileFormatType = TargetFileFormatType;
+            txtIn.Text = targetText;
+            txtOut.Clear();
         }
 
         private void btSettings_Click(object sender, RoutedEventArgs e)

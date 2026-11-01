@@ -46,7 +46,7 @@ DOCX export requires no Office installation. PDF export requires Microsoft Word 
 5. Convert to inspect the output and save it. Saving a DOCX creates the Word document; its text preview is read-only.
 6. Use Batch Processing to queue files, inspect per-file results and cancel a running batch.
 
-Automatic format selection maps .cho, .chopro and .crd to ChordPro, .xml or no extension to OpenSong, and .txt to plain text. Select the source format explicitly when a file uses another convention.
+Select the source format explicitly. Batch processing accepts .cho, .chopro, .crd, .xml and files without an extension for ChordPro; .xml and files without an extension for OpenSong; and .txt for plain text. The selected source format determines how the content is read, including when file extensions overlap.
 
 ## DOCX templates
 
@@ -101,6 +101,8 @@ Input -> ISongReader -> SongDocument -> musical transformation -> ISongWriter / 
 - Domain/SongLineAdapter.cs: compatibility with the existing line-based API.
 - CAllConverters.cs and converter facades: format selection and compatibility endpoints.
 - SongFileService.cs: file conversion, naming, cancellation and batch export.
+- AutomationComboBox.cs: targeted workaround for invalid scroll-pattern providers in closed WPF ComboBoxes on .NET 8.0.31; selection, value and expand/collapse accessibility remain available.
+- App.xaml.cs: disconnects UI Automation providers on exit before the WPF dispatcher shuts down, releasing stale client references.
 - CDocxFormatter.cs / CDocxToPdfConverter.cs: template rendering and optional PDF conversion.
 - Tests/Program.cs: model, conversion, DOCX, settings, batch and WPF regression checks.
 

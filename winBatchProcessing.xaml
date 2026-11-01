@@ -7,13 +7,13 @@
         mc:Ignorable="d"
         Title="winBatchProcessing" Height="267" Width="800"
         Loaded="Window_Loaded">
-    <Grid x:Name="GridMain" Height="252" VerticalAlignment="Top">
+    <Grid x:Name="GridMain">
         <!-- Grid Layout -->
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="0.4*" />
@@ -32,7 +32,9 @@
         </StackPanel>
 
 
-        <DataGrid x:Name="dgvFiles" Grid.Row="3" Grid.ColumnSpan="2" Height="Auto" VerticalAlignment="Stretch" AutoGenerateColumns="False" Drop="dgvFiles_Drop" ItemsSource="{Binding FileItems}">
+        <DataGrid x:Name="dgvFiles" Grid.Row="3" Grid.ColumnSpan="2" Height="Auto" VerticalAlignment="Stretch" AutoGenerateColumns="False"
+                  AllowDrop="True" IsReadOnly="True" CanUserAddRows="False"
+                  PreviewDragOver="dgvFiles_PreviewDragOver" PreviewDrop="dgvFiles_Drop" ItemsSource="{Binding FileItems}">
             <!-- Manually defined columns -->
             <DataGrid.Columns>
                 <!-- Bind to FileNamePath property -->

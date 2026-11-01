@@ -5,10 +5,12 @@ using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Validation;
 using DocumentFormat.OpenXml.Wordprocessing;
+using Wpf = System.Windows;
+using WpfControls = System.Windows.Controls;
 using static ChordSheetConverter.CChordSheetLine;
 
 int passed = 0;
-void Check(bool condition, string message) { if (!condition) throw new Exception(message); passed++; }
+void Check(bool condition, string message) { if (!condition) throw new Exception(message); Interlocked.Increment(ref passed); }
 string directory = Path.Combine(Path.GetTempPath(), "ChordSheetTests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(directory);
 try
@@ -65,6 +67,14 @@ try
     Check(((IChordSheetAnalyzer)new CChordPro()).ConverToNashville("[C/E]Hi", "C").Contains("[1/3]Hi"), "Interface Nashville conversion empty");
     Check(new CUltimateGuitar().Transpose("C G\nHello",steps:2).Contains("D A"), "Plain text transpose empty");
     var all=new CAllConverters();
+    const string formatCheckXml="<?xml version=\"1.0\" encoding=\"UTF-8\"?><song><title>Format check</title><lyrics>[V1]\n.C    G\n Hello world</lyrics></song>";
+    bool wrongSourceRejected=false;
+    try { all.Convert(CAllConverters.FileFormatTypes.ChordPro,CAllConverters.FileFormatTypes.OpenSong,formatCheckXml); }
+    catch(InvalidDataException ex) { wrongSourceRejected=ex.Message.Contains("OpenSong") && ex.Message.Contains("Source"); }
+    Check(wrongSourceRejected,"OpenSong XML selected as ChordPro was silently wrapped as lyric text");
+    var correctSource=all.Convert(CAllConverters.FileFormatTypes.OpenSong,CAllConverters.FileFormatTypes.ChordPro,formatCheckXml);
+    Check(correctSource.newSong.Contains("{title: Format check}") && correctSource.newSong.Contains("[C]Hello[G] world"),"OpenSong to ChordPro failed with the correct source format");
+    Check(chordpro.Read("<3 [C]Music").Chords.Single().Symbol=="C","Non-XML ChordPro lyrics starting with '<' were rejected");
     const string nativeFields="<song><title>Test</title><lyrics>.C\n Hello</lyrics><presentation>V1 C</presentation><hymn_number/><theme> </theme></song>";
     foreach(var target in new[]{CAllConverters.FileFormatTypes.DOCX,CAllConverters.FileFormatTypes.ChordPro,CAllConverters.FileFormatTypes.UltimateGuitar})
     {
@@ -138,6 +148,24 @@ try
     var secondFile=await SongFileService.ConvertAsync(sourceFile,directory,fileOptions);
     Check(secondFile.OutputPath!=fileResult.OutputPath && File.Exists(fileResult.OutputPath), "Batch overwrote existing output");
     Check((await File.ReadAllTextAsync(sourceFile)).Contains("[C/E]"), "Batch modified input");
+    string wrongSourceDirectory=Path.Combine(directory,"wrong-source");
+    Directory.CreateDirectory(wrongSourceDirectory);
+    string wrongSourcePath=Path.Combine(wrongSourceDirectory,"opensong.xml");
+    await File.WriteAllTextAsync(wrongSourcePath,formatCheckXml);
+    bool wrongBatchSourceRejected=false;
+    try { await SongFileService.ConvertAsync(wrongSourcePath,wrongSourceDirectory,fileOptions); }
+    catch(InvalidDataException ex) { wrongBatchSourceRejected=ex.Message.Contains("OpenSong"); }
+    Check(wrongBatchSourceRejected && Directory.GetFiles(wrongSourceDirectory).Length==1 && await File.ReadAllTextAsync(wrongSourcePath)==formatCheckXml,"Batch saved a misleading conversion for an incorrect source format");
+    foreach(string fileName in new[] {"chordpro-xml.xml","chordpro-extensionless"})
+    {
+        string chordproPath=Path.Combine(directory,fileName);
+        const string chordproText="{title: ChordPro alternative file name}\n[C/E]Hello";
+        await File.WriteAllTextAsync(chordproPath,chordproText);
+        var alternativeResult=await SongFileService.ConvertAsync(chordproPath,directory,fileOptions);
+        var alternativeSong=opensong.Read(await File.ReadAllTextAsync(alternativeResult.OutputPath));
+        Check(alternativeSong.Metadata.Title=="ChordPro alternative file name" && alternativeSong.Chords.First().Symbol=="D/F#","Batch did not use the selected ChordPro source format for " + fileName);
+        Check(await File.ReadAllTextAsync(chordproPath)==chordproText,"Batch overwrote its ChordPro input: " + fileName);
+    }
     var wordResult=await SongFileService.ConvertAsync(sourceFile,directory,fileOptions with {Target=CAllConverters.FileFormatTypes.DOCX,Template=suppliedTemplate});
     using(var doc=WordprocessingDocument.Open(wordResult.OutputPath,false))
     {
@@ -183,6 +211,23 @@ try
             uiSettings.SaveSettings();
             var window=new MainWindow(uiSettings);
             window.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.FrameworkElement.LoadedEvent));
+            var comboNames=new[] {"cbTemplates","cbTransposeSteps","cbSourceKey","cbTartgetKey","cbSourceScaleType","cbTargetScaleType","cbSourceMode","cbTargetMode","cbNashvilleScaleType","cbNashvilleKey"};
+            foreach(string name in comboNames)
+            {
+                var combo=(WpfControls.ComboBox)window.FindName(name);
+                var peer=System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(combo);
+                var scroll=peer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Scroll);
+                Check(scroll==null || scroll is System.Windows.Automation.Provider.IScrollProvider,"Closed ComboBox advertises an invalid scroll provider: " + name);
+                var wrapPattern=typeof(System.Windows.Automation.Peers.AutomationPeer).GetMethod("GetWrappedPattern",System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                Check(wrapPattern.Invoke(peer,new object[] {System.Windows.Automation.ScrollPatternIdentifiers.Pattern.Id})==null,"UIA scroll wrapper failed for closed ComboBox: " + name);
+                Check(peer.GetPattern(System.Windows.Automation.Peers.PatternInterface.ExpandCollapse) is System.Windows.Automation.Provider.IExpandCollapseProvider,"ComboBox lost expand/collapse accessibility: " + name);
+                Check(peer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Selection) is System.Windows.Automation.Provider.ISelectionProvider,"ComboBox lost selection accessibility: " + name);
+            }
+            var editableCombo=new AutomationComboBox {IsEditable=true};
+            var editablePeer=System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(editableCombo);
+            var valueProvider=(System.Windows.Automation.Provider.IValueProvider)editablePeer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Value);
+            valueProvider.SetValue("D");
+            Check(editableCombo.Text=="D","ComboBox workaround lost editable-value accessibility");
             var input=(System.Windows.Controls.TextBox)window.FindName("txtIn");
             input.Text="[C/E]Hi";
             ((System.Windows.Controls.CheckBox)window.FindName("cbTranspose")).IsChecked=true;
@@ -200,8 +245,83 @@ try
             ((System.Windows.Controls.ComboBox)window.FindName("cbNashvilleKey")).SelectedItem="C";
             ((System.Windows.Controls.Button)window.FindName("btTranspose")).RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Check(input.Text.Contains("[1/3]Hi"),"WPF Nashville callback failed");
+
+            ((WpfControls.CheckBox)window.FindName("cbNashville")).IsChecked=false;
+            var sourceFormats=(WpfControls.GroupBox)window.FindName("gbSource");
+            var targetFormats=(WpfControls.GroupBox)window.FindName("gbTarget");
+            var outputText=(WpfControls.TextBox)window.FindName("txtOut");
+            var moveButton=(WpfControls.Button)window.FindName("btMoveTargetToSource");
+            var textFormats=new[] {CAllConverters.FileFormatTypes.ChordPro,CAllConverters.FileFormatTypes.UltimateGuitar,CAllConverters.FileFormatTypes.OpenSong};
+            foreach(var source in textFormats)
+            foreach(var target in textFormats)
+            {
+                MainWindow.SetSelectedRadioButton(sourceFormats,source);
+                MainWindow.SetSelectedRadioButton(targetFormats,target);
+                input.Text=all.Convert(CAllConverters.FileFormatTypes.ChordPro,source,"{title: Move test}\n[C/E]Hello [G]world").newSong;
+                ((WpfControls.Button)window.FindName("btConvert")).RaiseEvent(new Wpf.RoutedEventArgs(WpfControls.Button.ClickEvent));
+                string expected=outputText.Text;
+                Check(expected.Contains("Hello"),$"WPF conversion {source} to {target} produced no lyrics");
+                moveButton.RaiseEvent(new Wpf.RoutedEventArgs(WpfControls.Button.ClickEvent));
+                Check(input.Text==expected && outputText.Text=="",$"Move lost converted text for {source} to {target}");
+                Check(MainWindow.GetSelectedEnumValue<CAllConverters.FileFormatTypes>(sourceFormats)==target,"Move selected the wrong source format");
+                moveButton.RaiseEvent(new Wpf.RoutedEventArgs(WpfControls.Button.ClickEvent));
+                Check(input.Text==expected,"Move with an empty target erased the source");
+            }
             window.Close();
-            var batch=new winBatchProcessing(); batch.Close();
+
+            var batch=new winBatchProcessing();
+            batch.RaiseEvent(new Wpf.RoutedEventArgs(Wpf.FrameworkElement.LoadedEvent));
+            var fileGrid=(WpfControls.DataGrid)batch.FindName("dgvFiles");
+            var batchLayout=(WpfControls.Grid)batch.FindName("GridMain");
+            batchLayout.Measure(new Wpf.Size(800,228));
+            batchLayout.Arrange(new Wpf.Rect(0,0,800,228));
+            Check(fileGrid.AllowDrop && fileGrid.IsReadOnly,"Batch grid must accept file drops without cell editors intercepting them");
+            Check(fileGrid.ActualHeight>100,"Empty batch grid has no usable drop area");
+
+            Wpf.DragEventArgs RaiseFileDrag(Wpf.RoutedEvent routedEvent,Wpf.IDataObject data,Wpf.DragDropEffects allowed=Wpf.DragDropEffects.Copy)
+            {
+                // WPF creates these arguments internally during an OLE drag operation.
+                var drag=(Wpf.DragEventArgs)Activator.CreateInstance(typeof(Wpf.DragEventArgs),
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,null,
+                    new object[] {data,Wpf.DragDropKeyStates.None,allowed,fileGrid,new Wpf.Point(10,10)},null)!;
+                drag.RoutedEvent=routedEvent;
+                fileGrid.RaiseEvent(drag);
+                return drag;
+            }
+            var dropCases=new[]
+            {
+                (Format:CAllConverters.FileFormatTypes.ChordPro,Names:new[] {"first.CHO","second.chopro","third.crd","song.XML","extensionless"}),
+                (Format:CAllConverters.FileFormatTypes.UltimateGuitar,Names:new[] {"plain.txt"}),
+                (Format:CAllConverters.FileFormatTypes.OpenSong,Names:new[] {"song.XML","extensionless"})
+            };
+            var dropFiles=dropCases.SelectMany(test=>test.Names).Distinct().Select(name=>Path.Combine(directory,name)).ToArray();
+            foreach(string path in dropFiles) File.WriteAllText(path,"Test");
+            string unsupportedFile=Path.Combine(directory,"unsupported.docx");
+            File.WriteAllText(unsupportedFile,"Test");
+            var fileData=new Wpf.DataObject(Wpf.DataFormats.FileDrop,dropFiles.Concat(new[] {dropFiles[0],unsupportedFile,Path.Combine(directory,"missing.cho"),directory}).ToArray());
+            foreach(var test in dropCases)
+            {
+                batch.Options=batch.Options with {Source=test.Format};
+                batch.FileItems.Clear();
+                var drag=RaiseFileDrag(Wpf.DragDrop.PreviewDragOverEvent,fileData);
+                Check(drag.Handled && drag.Effects==Wpf.DragDropEffects.Copy,"Supported batch files did not receive copy feedback");
+                var drop=RaiseFileDrag(Wpf.DragDrop.PreviewDropEvent,fileData);
+                Check(drop.Handled && drop.Effects==Wpf.DragDropEffects.Copy,"Batch file drop was not handled");
+                Check(batch.FileItems.Select(item=>Path.GetFileName(item.fileNamePath)).SequenceEqual(test.Names),"Batch drop lost supported files or accepted duplicates/unsupported paths");
+                RaiseFileDrag(Wpf.DragDrop.PreviewDropEvent,fileData);
+                Check(batch.FileItems.Count==test.Names.Length,"Repeated batch drop added duplicates");
+            }
+            foreach(var rejectedData in new[] {new Wpf.DataObject(Wpf.DataFormats.Text,"text"),new Wpf.DataObject(Wpf.DataFormats.FileDrop,new[] {unsupportedFile})})
+            {
+                int count=batch.FileItems.Count;
+                var drag=RaiseFileDrag(Wpf.DragDrop.PreviewDragOverEvent,rejectedData);
+                var drop=RaiseFileDrag(Wpf.DragDrop.PreviewDropEvent,rejectedData);
+                Check(drag.Handled && drag.Effects==Wpf.DragDropEffects.None && drop.Handled && drop.Effects==Wpf.DragDropEffects.None && batch.FileItems.Count==count,"Batch accepted an unsupported drop");
+            }
+            batch.FileItems.Clear();
+            var moveOnlyDrop=RaiseFileDrag(Wpf.DragDrop.PreviewDropEvent,fileData,Wpf.DragDropEffects.Move);
+            Check(moveOnlyDrop.Effects==Wpf.DragDropEffects.None && batch.FileItems.Count==0,"Batch must not move the original files");
+            batch.Close();
             var dialog=new SettingsWindow(settings); dialog.Settings.DefaultOutputDirectory=directory;
             Check(settings.DefaultOutputDirectory!=dialog.Settings.DefaultOutputDirectory, "WPF settings cancel cannot preserve original");
             dialog.Close();
@@ -210,6 +330,68 @@ try
     });
     uiThread.SetApartmentState(ApartmentState.STA); uiThread.Start(); uiThread.Join();
     if(uiFailure!=null) throw new Exception("WPF smoke check failed",uiFailure);
+
+    Exception? shutdownFailure=null;
+    var shutdownThread=new Thread(()=>
+    {
+        try
+        {
+            var app=new App {ShutdownMode=Wpf.ShutdownMode.OnExplicitShutdown};
+            Task? automationClient=null;
+            int dispatcherShutdownErrors=0;
+            void TrackShutdownError(object? sender,System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs e)
+            {
+                if(e.Exception is InvalidOperationException && e.Exception.TargetSite?.DeclaringType?.FullName=="MS.Internal.Automation.ElementUtil")
+                    Interlocked.Increment(ref dispatcherShutdownErrors);
+            }
+            AppDomain.CurrentDomain.FirstChanceException+=TrackShutdownError;
+            try
+            {
+                app.Startup+=(_,_)=>
+                {
+                    var button=new WpfControls.Button {Content="Shutdown automation target"};
+                    System.Windows.Automation.AutomationProperties.SetAutomationId(button,"ShutdownTarget");
+                    var probeWindow=new Wpf.Window {Title="ChordSheet shutdown regression",Content=button,
+                        Width=200,Height=100,Left=-10000,Top=-10000,ShowActivated=false,ShowInTaskbar=false};
+                    probeWindow.Show();
+                    var handle=new System.Windows.Interop.WindowInteropHelper(probeWindow).Handle;
+                    automationClient=Task.Run(()=>
+                    {
+                        try
+                        {
+                            var root=System.Windows.Automation.AutomationElement.FromHandle(handle);
+                            var element=root.FindFirst(System.Windows.Automation.TreeScope.Descendants,
+                                new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.AutomationIdProperty,"ShutdownTarget"));
+                            Check(element!=null && element.Current.Name=="Shutdown automation target","Shutdown probe could not reach its WPF automation provider");
+                            app.Dispatcher.BeginInvoke((Action)(()=>app.Shutdown()));
+                            bool disconnected=false;
+                            for(int attempt=0;attempt<100 && !disconnected;attempt++)
+                            {
+                                try { _=element!.Current.Name; }
+                                catch(System.Windows.Automation.ElementNotAvailableException) { disconnected=true; }
+                                Thread.Sleep(10);
+                            }
+                            Check(disconnected,"Shutdown left a stale UI Automation provider connected");
+                        }
+                        finally
+                        {
+                            if(!app.Dispatcher.HasShutdownStarted)
+                                app.Dispatcher.BeginInvoke((Action)(()=>app.Shutdown()));
+                        }
+                    });
+                };
+                app.Exit+=(_,_)=>Check(!app.Dispatcher.HasShutdownStarted && app.Windows.Count==0,"Automation cleanup must run after windows close and before dispatcher shutdown");
+                Check(app.Run()==0,"Application shutdown failed");
+                Check(automationClient!=null && automationClient.Wait(TimeSpan.FromSeconds(10)),"Automation client did not finish during shutdown");
+                automationClient!.GetAwaiter().GetResult();
+                Check(dispatcherShutdownErrors==0,"UI Automation called a dispatcher that was already shutting down");
+            }
+            finally { AppDomain.CurrentDomain.FirstChanceException-=TrackShutdownError; }
+        }
+        catch(Exception ex) { shutdownFailure=ex; }
+    });
+    shutdownThread.SetApartmentState(ApartmentState.STA); shutdownThread.Start(); shutdownThread.Join();
+    if(shutdownFailure!=null) throw new Exception("WPF automation shutdown check failed",shutdownFailure);
     Console.WriteLine($"PASS: {passed} regression assertions");
 }
 finally { Directory.Delete(directory, recursive: true); }

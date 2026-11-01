@@ -50,7 +50,7 @@
                 <!-- Convert Button -->
                 <Button x:Name="btConvert" Content="→→→ Convert →→→" Height="50" Click="btConvert_Click" Margin="0,20,0,10"/>
                 <Label x:Name="lblTemplate" Content="Template (*.docx):" />
-                <ComboBox x:Name="cbTemplates" Width="Auto" Margin="0,5,0,20"/>
+                <local:AutomationComboBox x:Name="cbTemplates" Width="Auto" Margin="0,5,0,20"/>
                 <CheckBox x:Name="cbExportPdf" Content="Also export PDF" Margin="0,0,0,10" IsChecked="False" />
                 <!-- Move Button -->
                 <Button x:Name="btMoveTargetToSource" Content="←←← Move ←←←" Height="50" Margin="0,10,0,0" Click="btMoveTargetToSource_Click"/>
@@ -74,7 +74,7 @@
                                     </Grid.ColumnDefinitions>
 
                                     <Label x:Name="lblTransposeSteps" Grid.Column="0" Grid.Row="0" Content="Steps" Margin="0,5"/>
-                                    <ComboBox x:Name="cbTransposeSteps" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Stretch" Margin="0,5" />
+                                    <local:AutomationComboBox x:Name="cbTransposeSteps" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Stretch" Margin="0,5" />
                                 </Grid>
                             </TabItem>
                             <TabItem x:Name="tabItenTransposeAdvanced" Header="Advanced">
@@ -102,27 +102,27 @@
                                     <Label x:Name="lblTransposeScaleType" Grid.Row="2" Grid.Column="0" Content="Key type" VerticalAlignment="Center" Margin="0,5"/>
                                     <Label x:Name="lblTransposeMode" Grid.Row="3" Grid.Column="0" Content="Mode" Visibility="Collapsed" VerticalAlignment="Center" Margin="0,5"/>
 
-                                    <ComboBox x:Name="cbSourceKey" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" Margin="0,5"
+                                    <local:AutomationComboBox x:Name="cbSourceKey" Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" Margin="0,5"
                                   ItemsSource="{Binding ElementName=cbSourceKey, Path=ItemsSource}"
                                   SelectedItem="{Binding SourceKey, Mode=TwoWay}" />
 
-                                    <ComboBox x:Name="cbTartgetKey" Grid.Row="1" Grid.Column="2" HorizontalAlignment="Stretch" Margin="0,5"
+                                    <local:AutomationComboBox x:Name="cbTartgetKey" Grid.Row="1" Grid.Column="2" HorizontalAlignment="Stretch" Margin="0,5"
                                   ItemsSource="{Binding ElementName=cbTartgetKey, Path=ItemsSource}"
                                   SelectedItem="{Binding TargetKey, Mode=TwoWay}" />
 
-                                    <ComboBox x:Name="cbSourceScaleType" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" Margin="0,5"
+                                    <local:AutomationComboBox x:Name="cbSourceScaleType" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" Margin="0,5"
                                   ItemsSource="{Binding ElementName=cbSourceScaleType, Path=ItemsSource}"
                                   SelectedItem="{Binding SourceScaleType, Mode=TwoWay}" />
 
-                                    <ComboBox x:Name="cbTargetScaleType" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Stretch" Margin="0,5"
+                                    <local:AutomationComboBox x:Name="cbTargetScaleType" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Stretch" Margin="0,5"
                                   ItemsSource="{Binding ElementName=cbTargetScaleType, Path=ItemsSource}"
                                   IsEnabled="False" SelectedItem="{Binding SourceScaleType}" />
 
-                                    <ComboBox x:Name="cbSourceMode" Visibility="Collapsed" Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" Margin="0,5"
+                                    <local:AutomationComboBox x:Name="cbSourceMode" Visibility="Collapsed" Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" Margin="0,5"
                                   ItemsSource="{Binding ElementName=cbSourceMode, Path=ItemsSource}"
                                   SelectedItem="{Binding SourceMode, Mode=TwoWay}" />
 
-                                    <ComboBox x:Name="cbTargetMode" Visibility="Collapsed" Grid.Row="3" Grid.Column="2" HorizontalAlignment="Stretch" Margin="0,5"
+                                    <local:AutomationComboBox x:Name="cbTargetMode" Visibility="Collapsed" Grid.Row="3" Grid.Column="2" HorizontalAlignment="Stretch" Margin="0,5"
                                   ItemsSource="{Binding ElementName=cbTargetMode, Path=ItemsSource}"
                                   SelectedItem="{Binding TargetMode, Mode=TwoWay}" />
                                 </Grid>
@@ -146,10 +146,10 @@
                                 <ColumnDefinition Width="0.5*"/>
                             </Grid.ColumnDefinitions>
                             <Label x:Name="lblNashvilleScaleType" Grid.Row="1" Grid.Column="0" Content="Scale type" VerticalAlignment="Center" Margin="0,5"/>
-                            <ComboBox x:Name="cbNashvilleScaleType"  Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" Margin="0,5"/>
+                            <local:AutomationComboBox x:Name="cbNashvilleScaleType"  Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" Margin="0,5"/>
 
                             <Label x:Name="lblNashvilleKey" Grid.Row="0" Grid.Column="0" Content="Key" VerticalAlignment="Center" Margin="0,5"/>
-                            <ComboBox x:Name="cbNashvilleKey" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Stretch" Margin="0,5" />
+                            <local:AutomationComboBox x:Name="cbNashvilleKey" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Stretch" Margin="0,5" />
                         </Grid>
                     </StackPanel>
                     <!-- Transpose Buttons  -->

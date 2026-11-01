@@ -14,6 +14,16 @@ public sealed class ChordProCodec : ISongReader, ISongWriter
     };
     public SongDocument Read(string text)
     {
+        if(text.TrimStart().StartsWith('<'))
+        {
+            try
+            {
+                var root=XDocument.Parse(text).Root;
+                if(root?.Name.LocalName=="song" && root.Elements().Any(e=>e.Name.LocalName=="lyrics"))
+                    throw new InvalidDataException("Der Quelltext ist OpenSong-XML. Bitte als Source-Typ OpenSong auswählen. ChordPro verwendet {title: ...} und [C]Liedtext.");
+            }
+            catch(System.Xml.XmlException) { /* Non-XML lyrics can start with '<'. */ }
+        }
         var song=new SongDocument();
         SectionKind section=SectionKind.Verse;
         string label="";

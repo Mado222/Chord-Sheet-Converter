@@ -17,7 +17,7 @@ public partial class winBatchProcessing : Window, INotifyPropertyChanged
     public string SavingPath { get=>savingPath; set { savingPath=value; PropertyChanged?.Invoke(this,new(nameof(SavingPath))); } }
     public event PropertyChangedEventHandler? PropertyChanged;
     public winBatchProcessing() { InitializeComponent(); DataContext=this; }
-    private void Window_Loaded(object sender,RoutedEventArgs e) { dgvFiles.AllowDrop=true; Title=$"Batch: {Options.Source} → {Options.Target}"; }
+    private void Window_Loaded(object sender,RoutedEventArgs e) { Title=$"Batch: {Options.Source} → {Options.Target}"; }
     private void pbSaveTo_MouseUp(object sender,MouseButtonEventArgs e)
     {
         var dialog=new Microsoft.Win32.OpenFolderDialog { InitialDirectory=Directory.Exists(SavingPath) ? SavingPath : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) };
@@ -69,13 +69,28 @@ public partial class winBatchProcessing : Window, INotifyPropertyChanged
         base.OnClosing(e);
     }
     private void btClear_Click(object sender,RoutedEventArgs e) => FileItems.Clear();
+    private string[] GetSupportedDroppedFiles(DragEventArgs e)
+    {
+        if(cancellation!=null || (e.AllowedEffects & DragDropEffects.Copy)==0 ||
+            !e.Data.GetDataPresent(DataFormats.FileDrop) ||
+            e.Data.GetData(DataFormats.FileDrop) is not string[] files) return [];
+
+        return files.Where(file=>File.Exists(file) &&
+            FileExtensions[Options.Source].Contains(Path.GetExtension(file),StringComparer.OrdinalIgnoreCase)).ToArray();
+    }
+    private void dgvFiles_PreviewDragOver(object sender,DragEventArgs e)
+    {
+        e.Effects=GetSupportedDroppedFiles(e).Length>0 ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled=true;
+    }
     private void dgvFiles_Drop(object sender,DragEventArgs e)
     {
-        if(cancellation!=null || e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
-        foreach(string file in files.Where(File.Exists))
+        var files=GetSupportedDroppedFiles(e);
+        e.Effects=files.Length>0 ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled=true;
+        foreach(string file in files)
         {
-            if(FileExtensions[Options.Source].Contains(Path.GetExtension(file),StringComparer.OrdinalIgnoreCase) &&
-                !FileItems.Any(f=>f.fileNamePath.Equals(file,StringComparison.OrdinalIgnoreCase)))
+            if(!FileItems.Any(f=>f.fileNamePath.Equals(file,StringComparison.OrdinalIgnoreCase)))
                 FileItems.Add(new(file,"Not processed"));
         }
     }

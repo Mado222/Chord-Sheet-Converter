@@ -1,6 +1,7 @@
 ﻿<Window x:Class="ChordSheetConverter.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:ChordSheetConverter"
         Title="Settings" Height="300" Width="588">
     <Grid Margin="10">
         <Grid.RowDefinitions>
@@ -27,11 +28,11 @@
         <!-- Additional Settings -->
         <StackPanel Orientation="Horizontal" Margin="0,5" Grid.Row="2">
             <TextBlock Text="Default Background Color:" VerticalAlignment="Center" Visibility="Hidden"/>
-            <ComboBox Width="150" SelectedIndex="0" Visibility="Hidden">
+            <local:AutomationComboBox Width="150" SelectedIndex="0" Visibility="Hidden">
                 <ComboBoxItem Content="White" />
                 <ComboBoxItem Content="LightGray" />
                 <ComboBoxItem Content="LightBlue" />
-            </ComboBox>
+            </local:AutomationComboBox>
         </StackPanel>
 
         <!-- Buttons -->

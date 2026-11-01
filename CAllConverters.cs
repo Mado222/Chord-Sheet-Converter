@@ -8,7 +8,7 @@ public class CAllConverters
     public enum FileFormatTypes { ChordPro,UltimateGuitar,OpenSong,DOCX }
     public static Dictionary<FileFormatTypes,string[]> FileExtensions { get; } = new()
     {
-        [FileFormatTypes.ChordPro]=[".cho",".chopro",".crd"],[FileFormatTypes.UltimateGuitar]=[".txt"],
+        [FileFormatTypes.ChordPro]=[".cho",".chopro",".crd",".xml",""],[FileFormatTypes.UltimateGuitar]=[".txt"],
         [FileFormatTypes.OpenSong]=[".xml",""],[FileFormatTypes.DOCX]=[".docx"]
     };
     private readonly Dictionary<FileFormatTypes,IChordSheetAnalyzer> converters=new()
