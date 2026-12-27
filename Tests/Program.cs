@@ -140,6 +140,27 @@ try
     error = CDocxFormatter.ReplaceInTemplate(suppliedTemplate, output, new CDocxFormatter { Title="Song", Composer="Composer" }, [new(EnLineType.TextLineVerse,"Hello")]);
     Check(error == "", error);
     using (var doc = WordprocessingDocument.Open(output, false)) Check(!new OpenXmlValidator(FileFormatVersions.Office2019).Validate(doc).Any(), "Supplied template export invalid");
+    var spacingSong = opensong.Read("<song><lyrics>[C]\n.C\n First line\n.\n Second line\n[V]\n.G\n Third line\n.\n Fourth line</lyrics></song>");
+    CDocxFormatter.Export(suppliedTemplate, output, spacingSong);
+    using (var doc = WordprocessingDocument.Open(output, false))
+    {
+        var paragraphs = doc.MainDocumentPart!.Document!.Body!.Descendants<Paragraph>().ToList();
+        foreach (var (lyricsText, chordStyle, chordText) in new[] {
+            ("First line", "songChordLineChorus", "C"), ("Second line", "songChordLineChorus", ""),
+            ("Third line", "songChordLineVerse", "G"), ("Fourth line", "songChordLineVerse", "") })
+        {
+            int position = paragraphs.FindIndex(p => p.InnerText == lyricsText);
+            Check(position > 0 && paragraphs[position-1].InnerText == chordText &&
+                paragraphs[position-1].ParagraphProperties?.ParagraphStyleId?.Val?.Value == chordStyle &&
+                paragraphs[position-1].ParagraphProperties?.KeepNext != null, "Missing or incorrectly styled chord line before " + lyricsText);
+        }
+        Check(!paragraphs.Any(p => p.InnerText.StartsWith("End Chorus") || p.InnerText.StartsWith("End Verse")), "Section end appeared in DOCX");
+        Check(!new OpenXmlValidator(FileFormatVersions.Office2019).Validate(doc).Any(), "Spacing export invalid");
+    }
+    var closedSections = chordpro.Read("{soc}\n[C]First\nSecond\n{eoc}\n{sov}\nThird\n{eov}");
+    var sectionParagraphs = CDocxFormatter.BuildTextBlock(SongLineAdapter.ToLegacy(closedSections));
+    Check(!sectionParagraphs.Any(p => p.InnerText.StartsWith("End ")), "Explicit section end appeared in DOCX");
+    Check(chordpro.Write(closedSections).Contains("{end_of_chorus}") && chordpro.Write(closedSections).Contains("{end_of_verse}"), "Section endings lost in ChordPro");
     string sourceFile=Path.Combine(directory,"input.cho");
     await File.WriteAllTextAsync(sourceFile,"{title: Test: song}\n[C/E]Hello");
     var fileOptions=new SongFileOptions(CAllConverters.FileFormatTypes.ChordPro,CAllConverters.FileFormatTypes.OpenSong,"",TransposeSteps:2);

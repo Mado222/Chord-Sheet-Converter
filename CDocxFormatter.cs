@@ -78,11 +78,23 @@ public class CDocxFormatter : CBasicConverter
         for (int index = 0; index < lines.Count; index++)
         {
             var line = lines[index];
-            if (line.LineType is EnLineType.xmlElement or EnLineType.xmlTagOpenTag or EnLineType.xmlTagClosingTag) continue;
+            if (line.LineType is EnLineType.xmlElement or EnLineType.xmlTagOpenTag or EnLineType.xmlTagClosingTag or EnLineType.SectionEnd) continue;
             if (line.LineType is EnLineType.PageBreak or EnLineType.ColumnBreak)
             {
                 paragraphs.Add(new Paragraph(new Run(new Break { Type = line.LineType == EnLineType.PageBreak ? BreakValues.Page : BreakValues.Column })));
                 continue;
+            }
+            if (line.LineType is EnLineType.TextLine or EnLineType.TextLineVerse or EnLineType.TextLineChorus or EnLineType.TextLineBridge &&
+                (index == 0 || lines[index - 1].LineType is not (EnLineType.ChordLineVerse or EnLineType.ChordLineChorus or EnLineType.ChordLineBridge)))
+            {
+                var chordType = line.LineType switch
+                {
+                    EnLineType.TextLineChorus => EnLineType.ChordLineChorus,
+                    EnLineType.TextLineBridge => EnLineType.ChordLineBridge,
+                    _ => EnLineType.ChordLineVerse
+                };
+                paragraphs.Add(new Paragraph(new ParagraphProperties(
+                    new ParagraphStyleId { Val = LineTypeToStyleMap[chordType] }, new KeepNext()), new Run(new Text(""))));
             }
             string style = LineTypeToStyleMap.GetValueOrDefault(line.LineType, "Standard");
             var properties = new ParagraphProperties(new ParagraphStyleId { Val = style });
